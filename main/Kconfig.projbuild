@@ -17,6 +17,22 @@ config LTVOX_DEVICE_ID
     string "Device ID"
     default "waveshare-s3-audio-01"
 
+choice LTVOX_PROV_TRANSPORT
+    prompt "Provisioning transport"
+    default LTVOX_PROV_SOFTAP
+    config LTVOX_PROV_BLE
+        bool "BLE"
+    config LTVOX_PROV_SOFTAP
+        bool "SoftAP"
+endchoice
+
+config LTVOX_PROV_POP
+    string "Provisioning proof-of-possession"
+    default "ltvox1234"
+    help
+        PoP used by the provisioning application or QR payload.
+        Change this for a real deployment.
+
 config LTVOX_WIFI_SSID
     string "Wi-Fi SSID"
     default ""
