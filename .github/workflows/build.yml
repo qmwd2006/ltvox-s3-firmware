@@ -53,20 +53,6 @@ jobs:
             python3 -m zipfile -c ../ltvox-s3-firmware.zip factory_01.bin ota_data_initial.bin bootloader/bootloader.bin partition_table/partition-table.bin srmodels/srmodels.bin flasher_args.json
           )
 
-      - name: Delete previous releases
-        uses: sgpublic/delete-release-action@v1.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          release-drop: true
-          release-keep-count: -1
-          release-drop-tag: true
-          pre-release-drop: true
-          pre-release-keep-count: -1
-          pre-release-drop-tag: true
-          draft-drop: true
-          draft-drop-count: -1
-
       - name: Create release
         id: create_release
         uses: actions/create-release@v1
