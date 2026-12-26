@@ -8,6 +8,7 @@ set(SOURCES
     "./rgb_led_driver/rgb_led_driver.c"
     "./net/wifi.c"
     "./net/ltvox_api.c"
+    "./net/ota.c"
     "./audio/audio_io.c"
 )
 
@@ -26,5 +27,5 @@ set(INCLUDE_DIRS
 idf_component_register(
     SRCS ${SOURCES}
     INCLUDE_DIRS ${INCLUDE_DIRS}
-    REQUIRES json esp_http_client esp-tls nvs_flash esp_wifi esp_netif esp_event fatfs wifi_provisioning
+    REQUIRES json esp_http_client esp-tls nvs_flash esp_wifi esp_netif esp_event fatfs wifi_provisioning app_update
 )

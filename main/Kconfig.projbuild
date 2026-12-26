@@ -33,6 +33,15 @@ config LTVOX_PROV_POP
         PoP used by the provisioning application or QR payload.
         Change this for a real deployment.
 
+config LTVOX_OTA_AUTO_CHECK
+    bool "Check for firmware updates automatically"
+    default y
+
+config LTVOX_OTA_CHECK_INTERVAL_MIN
+    int "Firmware check interval (minutes)"
+    default 360
+    depends on LTVOX_OTA_AUTO_CHECK
+
 config LTVOX_WIFI_SSID
     string "Wi-Fi SSID"
     default ""

@@ -16,6 +16,7 @@
 #include "bsp_board.h"
 #include "button_driver.h"
 #include "ltvox_api.h"
+#include "ota.h"
 #include "mic_speech.h"
 #include "rgb_led_driver.h"
 #include "tca9555_driver.h"
@@ -154,6 +155,13 @@ static void handle_command(cJSON *json)
         Volume_Adjustment(0);
     } else if (strcmp(kind, "unmute") == 0) {
         Volume_Adjustment(s_volume);
+    } else if (strcmp(kind, "ota") == 0) {
+        cJSON *url = cJSON_GetObjectItem(command, "url");
+        const char *path = (url && cJSON_IsString(url)) ? url->valuestring : "/api/device/firmware";
+        if (ltvox_ota_start(path) == ESP_OK) {
+            ESP_LOGI(TAG, "OTA started from %s", path);
+            set_rgb_mode(RGB_MODE_IDLE);
+        }
     } else if (strcmp(kind, "shutdown") == 0) {
         Audio_Stop_Play();
         audio_pa_enable(false);
@@ -205,6 +213,25 @@ static void progress_worker(void *arg)
         ltvox_api_progress((int)position, (int)duration);
     }
 }
+
+#if CONFIG_LTVOX_OTA_AUTO_CHECK
+static void ota_check_worker(void *arg)
+{
+    (void)arg;
+    const TickType_t interval = pdMS_TO_TICKS((uint32_t)CONFIG_LTVOX_OTA_CHECK_INTERVAL_MIN * 60U * 1000U);
+    vTaskDelay(pdMS_TO_TICKS(15000));
+    while (true) {
+        if (!ltvox_wifi_connected()) {
+            vTaskDelay(pdMS_TO_TICKS(30000));
+            continue;
+        }
+        if (!s_capture_active && Audio_Get_Current_State() != ESP_ASP_STATE_RUNNING) {
+            ltvox_ota_start("/api/device/firmware");
+        }
+        vTaskDelay(interval);
+    }
+}
+#endif
 
 static void speech_event_cb(esp_sr_rec_event_t event, esp_sr_evt_data_t data, void *user_data)
 {
@@ -270,6 +297,9 @@ void app_main(void)
     s_voice_queue = xQueueCreate(VOICE_QUEUE_LEN, sizeof(voice_event_t));
     xTaskCreate(voice_worker, "voice", 8192, NULL, 4, NULL);
     xTaskCreate(progress_worker, "progress", 4096, NULL, 3, NULL);
+#if CONFIG_LTVOX_OTA_AUTO_CHECK
+    xTaskCreate(ota_check_worker, "ota-check", 4096, NULL, 2, NULL);
+#endif
     key_module_init(NULL);
     key_register_callback(key_cb);
 
