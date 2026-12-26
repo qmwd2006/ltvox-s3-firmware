@@ -12,6 +12,7 @@
 #include "sdkconfig.h"
 #include "wifi_provisioning/manager.h"
 #include "token.h"
+#include "captive.h"
 
 #if CONFIG_LTVOX_PROV_BLE
 #include "wifi_provisioning/scheme_ble.h"
@@ -138,10 +139,16 @@ esp_err_t ltvox_wifi_start(void)
     ESP_LOGI(TAG, "transport: SoftAP");
 #endif
     wifi_prov_mgr_endpoint_create("custom-data");
+#if !CONFIG_LTVOX_PROV_BLE
+    captice_portal_start();
+#endif
     esp_err_t start_err = wifi_prov_mgr_start_provisioning(
         WIFI_PROV_SECURITY_1, (const void *)pop, service_name, NULL);
     if (start_err == ESP_OK) {
         wifi_prov_mgr_endpoint_register("custom-data", ltvox_token_endpoint, NULL);
+#if !CONFIG_LTVOX_PROV_BLE
+        captice_portal_configure_dhcp();
+#endif
     }
 #if CONFIG_LTVOX_PROV_BLE
     printf("Copy paste the below URL in a browser for QR provisioning.\n"
