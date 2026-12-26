@@ -193,6 +193,19 @@ static void voice_worker(void *arg)
     }
 }
 
+static void progress_worker(void *arg)
+{
+    (void)arg;
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        if (!Audio_Is_MusicActive() || !ltvox_wifi_connected()) continue;
+        uint32_t position = Audio_Get_PlayedMs();
+        uint32_t duration = Audio_Get_DurationMs();
+        if (duration == 0 && position == 0) continue;
+        ltvox_api_progress((int)position, (int)duration);
+    }
+}
+
 static void speech_event_cb(esp_sr_rec_event_t event, esp_sr_evt_data_t data, void *user_data)
 {
     (void)data;
@@ -256,6 +269,7 @@ void app_main(void)
     }
     s_voice_queue = xQueueCreate(VOICE_QUEUE_LEN, sizeof(voice_event_t));
     xTaskCreate(voice_worker, "voice", 8192, NULL, 4, NULL);
+    xTaskCreate(progress_worker, "progress", 4096, NULL, 3, NULL);
     key_module_init(NULL);
     key_register_callback(key_cb);
 

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -29,6 +32,9 @@ esp_gmf_err_t Audio_Stop_Play(void);
 esp_gmf_err_t Audio_Resume_Play(void);
 esp_gmf_err_t Audio_Pause_Play(void);
 esp_asp_state_t Audio_Get_Current_State(void);
+uint32_t Audio_Get_PlayedMs(void);
+uint32_t Audio_Get_DurationMs(void);
+bool Audio_Is_MusicActive(void);
 
 #ifdef __cplusplus
 }

@@ -223,6 +223,39 @@ esp_err_t ltvox_api_player(const char *action, int value, cJSON **response)
     return ESP_OK;
 }
 
+esp_err_t ltvox_api_progress(int position_ms, int duration_ms)
+{
+    char url[512];
+    build_url(url, sizeof(url), "/api/device/player/progress");
+    char body[128];
+    snprintf(body, sizeof(body),
+             "{\"position_ms\":%d,\"duration_ms\":%d}",
+             position_ms, duration_ms);
+    response_ctx_t ctx = {0};
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .method = HTTP_METHOD_POST,
+        .timeout_ms = 8000,
+        .event_handler = http_event,
+        .user_data = &ctx,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client) return ESP_ERR_NO_MEM;
+    set_headers(client);
+    esp_http_client_set_header(client, "Content-Type", "application/json");
+    esp_http_client_set_post_field(client, body, strlen(body));
+    esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    free(ctx.data);
+    if (err != ESP_OK || status != 200) {
+        ESP_LOGD(TAG, "progress HTTP %d: %s", status, esp_err_to_name(err));
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
 void ltvox_api_free_response(cJSON *response)
 {
     if (response) cJSON_Delete(response);

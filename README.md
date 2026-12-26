@@ -28,12 +28,12 @@ Implemented:
 - TTS reply WAV download and speaker playback;
 - MP3 media download and local playback;
 - K1 push-to-talk, K2 play/pause, K3 next/previous;
-- device-side `/api/device/player` for hardware controls.
+- device-side `/api/device/player` for hardware controls;
+- MP3 progress reporting to `/api/device/player/progress` every 5 seconds.
 
 Remaining for a production release:
 
 - Wi-Fi provisioning UI/flow;
-- progress reporting from the MP3 player;
 - OTA;
 - deep-sleep policy;
 - real-board AEC/wake-word tuning and latency measurement.

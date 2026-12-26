@@ -3,11 +3,25 @@
 #include "tca9555_driver.h"
 #include "bsp_board.h"
 
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
 static const char *TAG = "audio play";
 
 
 static uint8_t Volume = PLAYER_VOLUME;
 static esp_asp_handle_t handle = NULL;
+
+static volatile bool s_music_active;
+static volatile uint32_t s_played_bytes;
+static volatile uint32_t s_sample_rate;
+static volatile uint8_t s_channels;
+static volatile uint8_t s_bits;
+static volatile uint32_t s_duration_ms;
+static uint32_t s_file_size;
 
 static void Audio_PA_EN(void)
 {
@@ -22,6 +36,9 @@ static void Audio_PA_DIS(void)
 
 static int out_data_callback(uint8_t *data, int data_size, void *ctx)
 {
+    if (s_music_active && data_size > 0) {
+        s_played_bytes += (uint32_t)data_size;
+    }
     esp_audio_play((int16_t*)data,data_size,500 / portTICK_PERIOD_MS);
     return 0;
 }
@@ -40,6 +57,12 @@ static int mock_event_callback(esp_asp_event_pkt_t *event, void *ctx)
         esp_asp_music_info_t info = {0};
         memcpy(&info, event->payload, event->payload_size);
         ESP_LOGI(TAG, "Get info, rate:%d, channels:%d, bits:%d ,bitrate = %d", info.sample_rate, info.channels, info.bits,info.bitrate);
+        s_sample_rate = info.sample_rate > 0 ? info.sample_rate : 16000;
+        s_channels = info.channels > 0 ? info.channels : 2;
+        s_bits = info.bits > 0 ? info.bits : 16;
+        if (info.bitrate > 0 && s_file_size > 0) {
+            s_duration_ms = (uint32_t)(((uint64_t)s_file_size * 8 * 1000) / info.bitrate);
+        }
     } 
     else if (event->type == ESP_ASP_EVENT_TYPE_STATE) 
     {
@@ -47,10 +70,9 @@ static int mock_event_callback(esp_asp_event_pkt_t *event, void *ctx)
         memcpy(&st, event->payload, event->payload_size);
 
         ESP_LOGI(TAG, "Get State, %d,%s", st, esp_audio_simple_player_state_to_str(st));
-        /*if(st == ESP_ASP_STATE_FINISHED)
-        {
-
-        }*/
+        if (st == ESP_ASP_STATE_FINISHED || st == ESP_ASP_STATE_ERROR) {
+            s_music_active = false;
+        }
     }
     return 0;
 }
@@ -75,13 +97,36 @@ static void pipeline_init(void)
 esp_gmf_err_t Audio_Play_Music(const char* url)
 {
     esp_audio_simple_player_stop(handle);
+    s_music_active = false;
+    s_played_bytes = 0;
+    s_duration_ms = 0;
+    s_file_size = 0;
+    s_sample_rate = 0;
+    s_channels = 0;
+    s_bits = 0;
+    if (url && strncmp(url, "file://", 7) == 0) {
+        const char *path = url + 7;
+        char fs_path[160];
+        if (strncmp(path, "sdcard/", 7) == 0) {
+            snprintf(fs_path, sizeof(fs_path), "/%s", path);
+        } else {
+            strlcpy(fs_path, path, sizeof(fs_path));
+        }
+        struct stat st;
+        if (stat(fs_path, &st) == 0 && st.st_size > 0) {
+            s_file_size = (uint32_t)st.st_size;
+        }
+    }
+    s_music_active = true;
     esp_gmf_err_t err = esp_audio_simple_player_run(handle, url, NULL);
+    if (err != ESP_GMF_ERR_OK) s_music_active = false;
     Audio_PA_EN();
     return err;
 }
 
 esp_gmf_err_t Audio_Stop_Play(void)
 {
+    s_music_active = false;
     esp_gmf_err_t err = esp_audio_simple_player_stop(handle);
     Audio_PA_DIS();
     return err;
@@ -112,6 +157,26 @@ esp_asp_state_t Audio_Get_Current_State(void)
     return state;
 }
 
+
+uint32_t Audio_Get_PlayedMs(void)
+{
+    uint32_t rate = s_sample_rate ? s_sample_rate : 16000;
+    uint32_t channels = s_channels ? s_channels : 2;
+    uint32_t bits = s_bits ? s_bits : 16;
+    uint32_t bytes_per_sec = rate * channels * (bits / 8);
+    if (bytes_per_sec == 0) return 0;
+    return (uint32_t)(((uint64_t)s_played_bytes * 1000) / bytes_per_sec);
+}
+
+uint32_t Audio_Get_DurationMs(void)
+{
+    return s_duration_ms;
+}
+
+bool Audio_Is_MusicActive(void)
+{
+    return s_music_active;
+}
 
 void Audio_Play_Init(void) 
 {
