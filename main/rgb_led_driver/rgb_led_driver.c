@@ -70,9 +70,14 @@ led_strip_handle_t configure_led(void)
 }
 
 
+#define LED_BRIGHTNESS_PERCENT 50
+
 void _set_single_led_color(RGB_example_color_t color ,uint32_t led_index)
 {
     rgb_color_t current_color = color_rgb_map[color];
+    current_color.r = (uint8_t)((uint16_t)current_color.r * LED_BRIGHTNESS_PERCENT / 100);
+    current_color.g = (uint8_t)((uint16_t)current_color.g * LED_BRIGHTNESS_PERCENT / 100);
+    current_color.b = (uint8_t)((uint16_t)current_color.b * LED_BRIGHTNESS_PERCENT / 100);
 
     /*
     
