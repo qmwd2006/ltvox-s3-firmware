@@ -44,6 +44,7 @@ ESP-IDF 5.5.1 or newer:
 
 ```sh
 idf.py set-target esp32s3
+idf.py menuconfig   # ltvox device -> Wi-Fi and device token
 idf.py build
 ```
 
