@@ -75,8 +75,19 @@ current audio format is 16 kHz, stereo, 32-bit I2S with 16-bit PCM data.
 
 ## Audio front-end
 
-The AFE uses the board's `RMNM` input layout and enables AEC. Wake word is the
-ESP-SR built-in model configured in `sdkconfig`:
+The AFE uses the measured board TDM layout `MRMN` and enables AEC:
+
+```text
+slot 0  microphone 1
+slot 1  MIC3 loopback reference (ES8311 speaker output)
+slot 2  microphone 2
+slot 3  unused
+```
+
+`CONFIG_LTVOX_AFE_INTPUT_FORMAT` is configurable; use `RMNM` only for a board
+revision where the reference is on slot 0. The ES7210 recording gain is 30 dB
+for the loopback channel. Wake word is the ESP-SR built-in model configured in
+`sdkconfig`:
 
 ```text
 CONFIG_SR_WN_WN9_NIHAOXIAOZHI_TTS=y

@@ -11,6 +11,7 @@
 #include "esp_rom_sys.h"
 #include "esp_check.h"
 #include "esp_vfs_fat.h"
+#include "sdkconfig.h"
 #include "sdmmc_cmd.h"
 
 
@@ -451,7 +452,7 @@ int esp_get_feed_channel(void)
 
 char* esp_get_input_format(void)
 {
-    return "RMNM";
+    return CONFIG_LTVOX_AFE_INTPUT_FORMAT;
 }
 
 

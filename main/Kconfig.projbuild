@@ -33,6 +33,15 @@ config LTVOX_PROV_POP
         PoP used by the provisioning application or QR payload.
         Change this for a real deployment.
 
+config LTVOX_AFE_INTPUT_FORMAT
+    string "AFE input layout"
+    default "MRMN"
+    help
+        Board I2S TDM slots: M=microphone, R=playback reference,
+        N=unused. Measured ESP32-S3-AUDIO TDM order is MRMN:
+        slot 0 mic, slot 1 MIC3 loopback, slot 2 mic, slot 3 dead.
+        Use RMNM only if the board revision has reference on slot 0.
+
 config LTVOX_OTA_AUTO_CHECK
     bool "Check for firmware updates automatically"
     default y
