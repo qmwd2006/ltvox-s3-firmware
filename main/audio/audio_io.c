@@ -39,20 +39,20 @@ esp_err_t audio_play_pcm16(const int16_t *samples, size_t count)
 {
     if (!samples || count == 0) return ESP_OK;
 
-    int16_t *stereo = malloc(count * 2 * sizeof(int16_t));
+    const size_t chunk = 1024;
+    int16_t *stereo = malloc(chunk * 2 * sizeof(int16_t));
     if (!stereo) return ESP_ERR_NO_MEM;
-    for (size_t i = 0; i < count; i++) {
-        stereo[i * 2] = samples[i];
-        stereo[i * 2 + 1] = samples[i];
-    }
 
     audio_pa_enable(true);
-    const size_t chunk = 1024;
     esp_err_t err = ESP_OK;
     for (size_t i = 0; i < count; i += chunk) {
         size_t n = count - i;
         if (n > chunk) n = chunk;
-        err = esp_audio_play(stereo + i * 2, (int)(n * 2 * sizeof(int16_t)), portMAX_DELAY);
+        for (size_t j = 0; j < n; j++) {
+            stereo[j * 2] = samples[i + j];
+            stereo[j * 2 + 1] = samples[i + j];
+        }
+        err = esp_audio_play(stereo, (int)(n * 2 * sizeof(int16_t)), portMAX_DELAY);
         if (err != ESP_OK) break;
     }
     free(stereo);
@@ -105,13 +105,25 @@ esp_err_t audio_play_wav(const uint8_t *wav, size_t len)
     if (channels == 1) {
         err = audio_play_pcm16(samples, frames);
     } else {
-        int16_t *mono = malloc(frames * sizeof(int16_t));
-        if (!mono) {
+        int16_t *stereo = malloc(1024 * 2 * sizeof(int16_t));
+        if (!stereo) {
             err = ESP_ERR_NO_MEM;
         } else {
-            for (size_t i = 0; i < frames; i++) mono[i] = samples[i * channels];
-            err = audio_play_pcm16(mono, frames);
-            free(mono);
+            audio_pa_enable(true);
+            err = ESP_OK;
+            for (size_t i = 0; i < frames; i += 1024) {
+                size_t n = frames - i;
+                if (n > 1024) n = 1024;
+                for (size_t j = 0; j < n; j++) {
+                    int16_t v = samples[(i + j) * channels];
+                    stereo[j * 2] = v;
+                    stereo[j * 2 + 1] = v;
+                }
+                err = esp_audio_play(stereo, (int)(n * 2 * sizeof(int16_t)), portMAX_DELAY);
+                if (err != ESP_OK) break;
+            }
+            audio_pa_enable(false);
+            free(stereo);
         }
     }
 
