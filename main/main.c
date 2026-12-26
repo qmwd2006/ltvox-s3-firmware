@@ -221,10 +221,16 @@ static void boot_state_worker(void *arg)
     while (!ltvox_wifi_connected()) {
         vTaskDelay(pdMS_TO_TICKS(2000));
     }
-    if (s_capture_active || audio_is_tts_playing()) return;
+    if (s_capture_active || audio_is_tts_playing()) {
+        vTaskDelete(NULL);
+        return;
+    }
 
     cJSON *state = NULL;
-    if (ltvox_api_state(&state) != ESP_OK || !state) return;
+    if (ltvox_api_state(&state) != ESP_OK || !state) {
+        vTaskDelete(NULL);
+        return;
+    }
 
     cJSON *volume = cJSON_GetObjectItem(state, "volume");
     if (volume && cJSON_IsNumber(volume)) {
@@ -247,6 +253,7 @@ static void boot_state_worker(void *arg)
         }
     }
     ltvox_api_free_response(state);
+    vTaskDelete(NULL);
 }
 
 static void progress_worker(void *arg)
@@ -389,11 +396,11 @@ void app_main(void)
         abort();
     }
     s_voice_queue = xQueueCreate(VOICE_QUEUE_LEN, sizeof(voice_event_t));
-    xTaskCreate(voice_worker, "voice", 8 * 1024, NULL, 4, NULL);
-    xTaskCreate(progress_worker, "progress", 8 * 1024, NULL, 3, NULL);
+    xTaskCreate(voice_worker, "voice", 8192, NULL, 4, NULL);
+    xTaskCreate(progress_worker, "progress", 4096, NULL, 3, NULL);
     xTaskCreate(boot_state_worker, "boot-state", 8 * 1024, NULL, 2, NULL);
 #if CONFIG_LTVOX_OTA_AUTO_CHECK
-    xTaskCreate(ota_check_worker, "ota-check", 8 * 1024, NULL, 2, NULL);
+    xTaskCreate(ota_check_worker, "ota-check", 4096, NULL, 2, NULL);
 #endif
     key_module_init(NULL);
     key_register_callback(key_cb);
