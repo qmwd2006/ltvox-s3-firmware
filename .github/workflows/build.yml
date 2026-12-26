@@ -36,3 +36,34 @@ jobs:
             build/*.elf
             build/*.map
             build/flasher_args.json
+
+  build-ble:
+    runs-on: ubuntu-24.04
+    container: espressif/idf:release-v5.5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache ESP-IDF tools
+        uses: actions/cache@v4
+        with:
+          path: /root/.espressif
+          key: esp-idf-ble-${{ runner.os }}-release-v5.5
+
+      - name: Build BLE provisioning variant
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          cp sdkconfig sdkconfig.ble
+          cat sdkconfig.ble.defaults >> sdkconfig.ble
+          idf.py -B build-ble -DSDKCONFIG=sdkconfig.ble build
+
+      - name: Upload BLE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ltvox-s3-firmware-ble
+          path: |
+            build-ble/*.bin
+            build-ble/*.elf
+            build-ble/*.map

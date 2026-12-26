@@ -81,6 +81,32 @@ CONFIG_SR_WN_WN9_NIHAOXIAOZHI_TTS=y
 
 The model partition is defined in `partitions.csv`.
 
+## Wi-Fi provisioning
+
+On an unprovisioned board, open:
+
+```text
+idf.py menuconfig
+→ ltvox device
+→ Provisioning transport
+```
+
+Choose one:
+
+```text
+SoftAP   default
+BLE      requires CONFIG_BT_ENABLED / NimBLE
+```
+
+The SoftAP/BLE service is named `LTVOX-XXXX`. The default PoP is:
+
+```text
+ltvox1234
+```
+
+Change `LTVOX_PROV_POP` for a real deployment. After credentials are supplied,
+the device stores them in NVS and connects as a station.
+
 ## Server
 
 Server: <https://music-player.cleanssh.com>
