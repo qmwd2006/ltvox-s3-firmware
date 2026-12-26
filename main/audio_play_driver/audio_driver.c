@@ -26,6 +26,7 @@ static uint32_t s_file_size;
 static volatile bool s_pending_stop;
 static volatile bool s_pending_resume;
 static volatile bool s_pending_play;
+static volatile bool s_pending_pause;
 static char s_pending_url[512];
 
 static void Audio_PA_EN(void)
@@ -106,11 +107,13 @@ esp_gmf_err_t Audio_Play_Music(const char* url)
         s_pending_play = true;
         s_pending_resume = false;
         s_pending_stop = false;
+        s_pending_pause = false;
         return ESP_OK;
     }
     s_pending_play = false;
     s_pending_resume = false;
     s_pending_stop = false;
+    s_pending_pause = false;
     esp_audio_simple_player_stop(handle);
     s_music_active = false;
     s_played_bytes = 0;
@@ -145,9 +148,11 @@ esp_gmf_err_t Audio_Stop_Play(void)
         s_pending_stop = true;
         s_pending_resume = false;
         s_pending_play = false;
+        s_pending_pause = false;
         return ESP_OK;
     }
     s_pending_stop = false;
+    s_pending_pause = false;
     s_music_active = false;
     esp_gmf_err_t err = esp_audio_simple_player_stop(handle);
     Audio_PA_DIS();
@@ -160,9 +165,11 @@ esp_gmf_err_t Audio_Resume_Play(void)
         s_pending_stop = false;
         s_pending_resume = true;
         s_pending_play = false;
+        s_pending_pause = false;
         return ESP_OK;
     }
     s_pending_resume = false;
+    s_pending_pause = false;
     esp_gmf_err_t err = esp_audio_simple_player_resume(handle);
     Audio_PA_EN();
     return err;
@@ -173,6 +180,7 @@ esp_gmf_err_t Audio_Pause_Play(void)
     if (audio_is_tts_playing()) {
         s_pending_resume = false;
         s_pending_play = false;
+        s_pending_pause = true;
         return ESP_OK;
     }
     s_pending_resume = false;
@@ -199,7 +207,13 @@ void Audio_Handle_Tts_End(bool was_mp3_running)
         s_pending_stop = false;
         s_pending_resume = false;
         s_pending_play = false;
+        s_pending_pause = false;
         Audio_Stop_Play();
+        return;
+    }
+    if (s_pending_pause) {
+        s_pending_pause = false;
+        s_pending_resume = false;
         return;
     }
     if (s_pending_play) {
