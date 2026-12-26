@@ -166,7 +166,7 @@ esp_err_t captice_portal_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
     cfg.max_uri_handlers = 12;
-    cfg.max_open_sockets = 13;
+    cfg.max_open_sockets = 6;
     cfg.lru_purge_enable = true;
     esp_err_t err = httpd_start(&s_portal_server, &cfg);
     if (err != ESP_OK) {
