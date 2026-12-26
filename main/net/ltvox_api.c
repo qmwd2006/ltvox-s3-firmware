@@ -7,6 +7,7 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
+#include "token.h"
 
 static const char *TAG = "ltvox/api";
 
@@ -55,9 +56,10 @@ static void build_url(char *out, size_t out_len, const char *path)
 
 static void set_headers(esp_http_client_handle_t client)
 {
-    if (CONFIG_LTVOX_DEVICE_TOKEN[0] != '\0') {
+    const char *token = ltvox_token();
+    if (token[0] != '\0') {
         char auth[160];
-        snprintf(auth, sizeof(auth), "Bearer %s", CONFIG_LTVOX_DEVICE_TOKEN);
+        snprintf(auth, sizeof(auth), "Bearer %s", token);
         esp_http_client_set_header(client, "Authorization", auth);
     }
     esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);

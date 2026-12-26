@@ -9,6 +9,7 @@ set(SOURCES
     "./net/wifi.c"
     "./net/ltvox_api.c"
     "./net/ota.c"
+    "./net/token.c"
     "./audio/audio_io.c"
 )
 

@@ -13,6 +13,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "sdkconfig.h"
+#include "token.h"
 
 static const char *TAG = "audio play";
 
@@ -85,9 +86,10 @@ static esp_err_t open_stream_client(const char *url, uint32_t start,
     esp_http_client_handle_t client = esp_http_client_init(&http_cfg);
     if (!client) return ESP_ERR_NO_MEM;
     esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
-    if (CONFIG_LTVOX_DEVICE_TOKEN[0] != '\0') {
+    const char *token = ltvox_token();
+    if (token[0] != '\0') {
         char auth[160];
-        snprintf(auth, sizeof(auth), "Bearer %s", CONFIG_LTVOX_DEVICE_TOKEN);
+        snprintf(auth, sizeof(auth), "Bearer %s", token);
         esp_http_client_set_header(client, "Authorization", auth);
     }
     if (start > 0) {

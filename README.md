@@ -115,7 +115,12 @@ SoftAP   default
 BLE      requires CONFIG_BT_ENABLED / NimBLE
 ```
 
-The SoftAP/BLE service is named `LTVOX-XXXX`. The default PoP is:
+The SoftAP/BLE service is named `LTVOX-XXXX`. During provisioning, target
+custom endpoint `token` with the device token (hex/JSON string) before sending
+Wi-Fi credentials. It is stored in NVS under namespace `ltvox`, key
+`device_token`, and used for all device API calls.
+
+The default PoP is:
 
 ```text
 ltvox1234

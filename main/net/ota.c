@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
+#include "token.h"
 
 static const char *TAG = "ltvox/ota";
 static volatile bool s_ota_active;
@@ -114,9 +115,10 @@ static void ota_task(void *arg)
     strlcpy(version, ltvox_ota_version(), sizeof(version));
     esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
     esp_http_client_set_header(client, "X-Current-Version", version);
-    if (CONFIG_LTVOX_DEVICE_TOKEN[0] != '\0') {
+    const char *token = ltvox_token();
+    if (token[0] != '\0') {
         char auth[160];
-        snprintf(auth, sizeof(auth), "Bearer %s", CONFIG_LTVOX_DEVICE_TOKEN);
+        snprintf(auth, sizeof(auth), "Bearer %s", token);
         esp_http_client_set_header(client, "Authorization", auth);
     }
 

@@ -17,6 +17,7 @@
 #include "button_driver.h"
 #include "ltvox_api.h"
 #include "ota.h"
+#include "token.h"
 #include "mic_speech.h"
 #include "rgb_led_driver.h"
 #include "tca9555_driver.h"
@@ -372,6 +373,7 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "starting ltvox ESP32-S3 audio firmware");
 
+    ltvox_token_load();
     ESP_ERROR_CHECK(esp_board_init(16000, 2, 16));
     tca9555_driver_init();
     esp_sdcard_init("/sdcard", 10);
