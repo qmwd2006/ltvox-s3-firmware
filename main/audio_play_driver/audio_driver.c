@@ -35,6 +35,10 @@ static volatile bool s_pending_stream;
 static char s_pending_url[512];
 static char s_pending_stream_url[512];
 static esp_http_client_handle_t s_stream_client;
+static char s_stream_url[512];
+static uint32_t s_stream_total;
+static uint32_t s_stream_read;
+static uint8_t s_stream_retries;
 
 static void Audio_PA_EN(void)
 {
@@ -56,19 +60,6 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
     return 0;
 }
 
-static int in_data_callback(uint8_t *data, int data_size, void *ctx)
-{
-    int ret;
-    if (s_stream_client) {
-        ret = esp_http_client_read(s_stream_client, (char *)data, data_size);
-        ESP_LOGD(TAG, "%s-%d,stream size:%d", __func__, __LINE__, ret);
-        return ret;
-    }
-    ret = fread(data, 1, data_size, ctx);
-    ESP_LOGD(TAG, "%s-%d,rd size:%d", __func__, __LINE__, ret);
-    return ret;
-}
-
 static void close_stream(void)
 {
     if (s_stream_client) {
@@ -76,6 +67,93 @@ static void close_stream(void)
         esp_http_client_cleanup(s_stream_client);
         s_stream_client = NULL;
     }
+}
+
+static esp_err_t open_stream_client(const char *url, uint32_t start,
+                                    esp_http_client_handle_t *out, int *content_len, int *status)
+{
+    *out = NULL;
+    *content_len = -1;
+    *status = 0;
+    esp_http_client_config_t http_cfg = {
+        .url = url,
+        .method = HTTP_METHOD_GET,
+        .timeout_ms = 30000,
+        .buffer_size = 4096,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&http_cfg);
+    if (!client) return ESP_ERR_NO_MEM;
+    esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
+    if (CONFIG_LTVOX_DEVICE_TOKEN[0] != '\0') {
+        char auth[160];
+        snprintf(auth, sizeof(auth), "Bearer %s", CONFIG_LTVOX_DEVICE_TOKEN);
+        esp_http_client_set_header(client, "Authorization", auth);
+    }
+    if (start > 0) {
+        char range[32];
+        snprintf(range, sizeof(range), "bytes=%u-", (unsigned)start);
+        esp_http_client_set_header(client, "Range", range);
+    }
+    esp_err_t err = esp_http_client_open(client, 0);
+    if (err != ESP_OK) {
+        esp_http_client_cleanup(client);
+        return err;
+    }
+    *content_len = esp_http_client_fetch_headers(client);
+    *status = esp_http_client_get_status_code(client);
+    if (*status != 200 && *status != 206) {
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return ESP_FAIL;
+    }
+    if (start > 0 && *status == 200) {
+        ESP_LOGE(TAG, "stream server ignored Range");
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return ESP_FAIL;
+    }
+    *out = client;
+    return ESP_OK;
+}
+
+static int in_data_callback(uint8_t *data, int data_size, void *ctx)
+{
+    int ret;
+    if (s_stream_client) {
+        ret = esp_http_client_read(s_stream_client, (char *)data, data_size);
+        if (ret > 0) {
+            s_stream_read += (uint32_t)ret;
+            s_stream_retries = 0;
+            return ret;
+        }
+        if (ret == 0 && (s_stream_total == 0 || s_stream_read >= s_stream_total)) {
+            return 0;
+        }
+        if (s_stream_retries >= 3) {
+            return ret < 0 ? ret : 0;
+        }
+        s_stream_retries++;
+        ESP_LOGW(TAG, "stream read failed at %u/%u; reconnecting", s_stream_read, s_stream_total);
+        close_stream();
+        esp_http_client_handle_t client = NULL;
+        int content_len = 0, status = 0;
+        if (open_stream_client(s_stream_url, s_stream_read, &client, &content_len, &status) != ESP_OK) {
+            ESP_LOGE(TAG, "stream reconnect failed HTTP %d", status);
+            return ret < 0 ? ret : 0;
+        }
+        s_stream_client = client;
+        ret = esp_http_client_read(s_stream_client, (char *)data, data_size);
+        ESP_LOGD(TAG, "%s-%d,reconnect size:%d", __func__, __LINE__, ret);
+        if (ret > 0) {
+            s_stream_read += (uint32_t)ret;
+            return ret;
+        }
+        return ret;
+    }
+    ret = fread(data, 1, data_size, ctx);
+    ESP_LOGD(TAG, "%s-%d,rd size:%d", __func__, __LINE__, ret);
+    return ret;
 }
 
 static int mock_event_callback(esp_asp_event_pkt_t *event, void *ctx)
@@ -206,36 +284,19 @@ esp_gmf_err_t Audio_Play_Stream(const char *path)
         snprintf(url, sizeof(url), "%.*s%s", (int)base_len, base, path);
     }
 
-    esp_http_client_config_t http_cfg = {
-        .url = url,
-        .method = HTTP_METHOD_GET,
-        .timeout_ms = 30000,
-        .buffer_size = 4096,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-    };
-    esp_http_client_handle_t client = esp_http_client_init(&http_cfg);
-    if (!client) return ESP_ERR_NO_MEM;
-    esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
-    if (CONFIG_LTVOX_DEVICE_TOKEN[0] != '\0') {
-        char auth[160];
-        snprintf(auth, sizeof(auth), "Bearer %s", CONFIG_LTVOX_DEVICE_TOKEN);
-        esp_http_client_set_header(client, "Authorization", auth);
-    }
-    esp_err_t err = esp_http_client_open(client, 0);
+    esp_http_client_handle_t client = NULL;
+    int content_len = -1;
+    int status = 0;
+    esp_err_t err = open_stream_client(url, 0, &client, &content_len, &status);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "stream open failed: %s", esp_err_to_name(err));
-        esp_http_client_cleanup(client);
+        ESP_LOGE(TAG, "stream open failed: %s HTTP %d", esp_err_to_name(err), status);
         return ESP_FAIL;
     }
-    int content_len = esp_http_client_fetch_headers(client);
-    int status = esp_http_client_get_status_code(client);
-    if (status != 200 && status != 206) {
-        ESP_LOGE(TAG, "stream HTTP %d", status);
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        return ESP_FAIL;
-    }
-    s_file_size = content_len > 0 ? (uint32_t)content_len : 0;
+    strlcpy(s_stream_url, url, sizeof(s_stream_url));
+    s_stream_total = content_len > 0 ? (uint32_t)content_len : 0;
+    s_stream_read = 0;
+    s_stream_retries = 0;
+    s_file_size = s_stream_total;
     s_stream_client = client;
     s_music_active = true;
 
