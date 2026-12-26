@@ -130,11 +130,10 @@ static bool handle_command(cJSON *json)
     if (strcmp(kind, "play") == 0) {
         cJSON *url = cJSON_GetObjectItem(command, "url");
         if (!url || !cJSON_IsString(url)) return true;
-        if (ltvox_api_download(url->valuestring, "/sdcard/ltvox-current.mp3") == ESP_OK) {
-            Audio_Play_Music("file://sdcard/ltvox-current.mp3");
+        if (Audio_Play_Stream(url->valuestring) == ESP_OK) {
             set_rgb_mode(RGB_MODE_PLAYING);
         } else {
-            ESP_LOGE(TAG, "MP3 download failed");
+            ESP_LOGE(TAG, "MP3 stream failed");
         }
         return true;
     } else if (strcmp(kind, "pause") == 0) {

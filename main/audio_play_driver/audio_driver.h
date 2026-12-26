@@ -28,6 +28,7 @@ void Volume_Adjustment(uint8_t Vol);
 uint8_t get_audio_volume(void);
 
 esp_gmf_err_t Audio_Play_Music(const char* url);
+esp_gmf_err_t Audio_Play_Stream(const char *url);
 esp_gmf_err_t Audio_Stop_Play(void);
 esp_gmf_err_t Audio_Resume_Play(void);
 esp_gmf_err_t Audio_Pause_Play(void);

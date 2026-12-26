@@ -10,6 +10,10 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "esp_crt_bundle.h"
+#include "esp_http_client.h"
+#include "sdkconfig.h"
+
 static const char *TAG = "audio play";
 
 
@@ -27,7 +31,10 @@ static volatile bool s_pending_stop;
 static volatile bool s_pending_resume;
 static volatile bool s_pending_play;
 static volatile bool s_pending_pause;
+static volatile bool s_pending_stream;
 static char s_pending_url[512];
+static char s_pending_stream_url[512];
+static esp_http_client_handle_t s_stream_client;
 
 static void Audio_PA_EN(void)
 {
@@ -51,9 +58,24 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
 
 static int in_data_callback(uint8_t *data, int data_size, void *ctx)
 {
-    int ret = fread(data, 1, data_size, ctx);
+    int ret;
+    if (s_stream_client) {
+        ret = esp_http_client_read(s_stream_client, (char *)data, data_size);
+        ESP_LOGD(TAG, "%s-%d,stream size:%d", __func__, __LINE__, ret);
+        return ret;
+    }
+    ret = fread(data, 1, data_size, ctx);
     ESP_LOGD(TAG, "%s-%d,rd size:%d", __func__, __LINE__, ret);
     return ret;
+}
+
+static void close_stream(void)
+{
+    if (s_stream_client) {
+        esp_http_client_close(s_stream_client);
+        esp_http_client_cleanup(s_stream_client);
+        s_stream_client = NULL;
+    }
 }
 
 static int mock_event_callback(esp_asp_event_pkt_t *event, void *ctx)
@@ -78,6 +100,7 @@ static int mock_event_callback(esp_asp_event_pkt_t *event, void *ctx)
         ESP_LOGI(TAG, "Get State, %d,%s", st, esp_audio_simple_player_state_to_str(st));
         if (st == ESP_ASP_STATE_FINISHED || st == ESP_ASP_STATE_ERROR) {
             s_music_active = false;
+            close_stream();
         }
     }
     return 0;
@@ -89,7 +112,7 @@ static void pipeline_init(void)
     esp_log_level_set("*", ESP_LOG_INFO);
 
     esp_asp_cfg_t cfg = {
-        .in.cb = NULL,
+        .in.cb = in_data_callback,
         .in.user_ctx = NULL,
         .out.cb = out_data_callback,
         .out.user_ctx = NULL,
@@ -108,13 +131,16 @@ esp_gmf_err_t Audio_Play_Music(const char* url)
         s_pending_resume = false;
         s_pending_stop = false;
         s_pending_pause = false;
+        s_pending_stream = false;
         return ESP_OK;
     }
     s_pending_play = false;
+    s_pending_stream = false;
     s_pending_resume = false;
     s_pending_stop = false;
     s_pending_pause = false;
     esp_audio_simple_player_stop(handle);
+    close_stream();
     s_music_active = false;
     s_played_bytes = 0;
     s_duration_ms = 0;
@@ -142,6 +168,89 @@ esp_gmf_err_t Audio_Play_Music(const char* url)
     return err;
 }
 
+esp_gmf_err_t Audio_Play_Stream(const char *path)
+{
+    if (audio_is_tts_playing()) {
+        strlcpy(s_pending_stream_url, path ? path : "", sizeof(s_pending_stream_url));
+        s_pending_stream = true;
+        s_pending_play = false;
+        s_pending_resume = false;
+        s_pending_stop = false;
+        s_pending_pause = false;
+        return ESP_OK;
+    }
+
+    s_pending_stream = false;
+    s_pending_play = false;
+    s_pending_resume = false;
+    s_pending_stop = false;
+    s_pending_pause = false;
+    esp_audio_simple_player_stop(handle);
+    close_stream();
+
+    s_music_active = false;
+    s_played_bytes = 0;
+    s_duration_ms = 0;
+    s_file_size = 0;
+    s_sample_rate = 0;
+    s_channels = 0;
+    s_bits = 0;
+
+    char url[512];
+    const char *base = CONFIG_LTVOX_SERVER_URL;
+    if (strncmp(path, "http://", 7) == 0 || strncmp(path, "https://", 8) == 0) {
+        strlcpy(url, path, sizeof(url));
+    } else {
+        size_t base_len = strlen(base);
+        if (base_len > 0 && base[base_len - 1] == '/') base_len--;
+        snprintf(url, sizeof(url), "%.*s%s", (int)base_len, base, path);
+    }
+
+    esp_http_client_config_t http_cfg = {
+        .url = url,
+        .method = HTTP_METHOD_GET,
+        .timeout_ms = 30000,
+        .buffer_size = 4096,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&http_cfg);
+    if (!client) return ESP_ERR_NO_MEM;
+    esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
+    if (CONFIG_LTVOX_DEVICE_TOKEN[0] != '\0') {
+        char auth[160];
+        snprintf(auth, sizeof(auth), "Bearer %s", CONFIG_LTVOX_DEVICE_TOKEN);
+        esp_http_client_set_header(client, "Authorization", auth);
+    }
+    esp_err_t err = esp_http_client_open(client, 0);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "stream open failed: %s", esp_err_to_name(err));
+        esp_http_client_cleanup(client);
+        return ESP_FAIL;
+    }
+    int content_len = esp_http_client_fetch_headers(client);
+    int status = esp_http_client_get_status_code(client);
+    if (status != 200 && status != 206) {
+        ESP_LOGE(TAG, "stream HTTP %d", status);
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return ESP_FAIL;
+    }
+    s_file_size = content_len > 0 ? (uint32_t)content_len : 0;
+    s_stream_client = client;
+    s_music_active = true;
+
+    err = esp_audio_simple_player_run(handle, "raw://stream/current.mp3", NULL);
+    if (err != ESP_GMF_ERR_OK) {
+        ESP_LOGE(TAG, "stream play failed: %d", err);
+        s_music_active = false;
+        close_stream();
+        Audio_PA_DIS();
+        return err;
+    }
+    Audio_PA_EN();
+    return ESP_OK;
+}
+
 esp_gmf_err_t Audio_Stop_Play(void)
 {
     if (audio_is_tts_playing()) {
@@ -149,12 +258,15 @@ esp_gmf_err_t Audio_Stop_Play(void)
         s_pending_resume = false;
         s_pending_play = false;
         s_pending_pause = false;
+        s_pending_stream = false;
         return ESP_OK;
     }
     s_pending_stop = false;
     s_pending_pause = false;
+    s_pending_stream = false;
     s_music_active = false;
     esp_gmf_err_t err = esp_audio_simple_player_stop(handle);
+    close_stream();
     Audio_PA_DIS();
     return err;
 }
@@ -166,10 +278,12 @@ esp_gmf_err_t Audio_Resume_Play(void)
         s_pending_resume = true;
         s_pending_play = false;
         s_pending_pause = false;
+        s_pending_stream = false;
         return ESP_OK;
     }
     s_pending_resume = false;
     s_pending_pause = false;
+    s_pending_stream = false;
     esp_gmf_err_t err = esp_audio_simple_player_resume(handle);
     Audio_PA_EN();
     return err;
@@ -180,10 +294,12 @@ esp_gmf_err_t Audio_Pause_Play(void)
     if (audio_is_tts_playing()) {
         s_pending_resume = false;
         s_pending_play = false;
+        s_pending_stream = false;
         s_pending_pause = true;
         return ESP_OK;
     }
     s_pending_resume = false;
+    s_pending_stream = false;
     esp_gmf_err_t err = esp_audio_simple_player_pause(handle);
     Audio_PA_DIS();
     return err;
@@ -208,12 +324,21 @@ void Audio_Handle_Tts_End(bool was_mp3_running)
         s_pending_resume = false;
         s_pending_play = false;
         s_pending_pause = false;
+        s_pending_stream = false;
         Audio_Stop_Play();
         return;
     }
     if (s_pending_pause) {
         s_pending_pause = false;
         s_pending_resume = false;
+        return;
+    }
+    if (s_pending_stream) {
+        char url[512];
+        strlcpy(url, s_pending_stream_url, sizeof(url));
+        s_pending_stream = false;
+        s_pending_resume = false;
+        Audio_Play_Stream(url);
         return;
     }
     if (s_pending_play) {

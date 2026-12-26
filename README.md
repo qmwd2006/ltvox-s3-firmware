@@ -26,10 +26,11 @@ Implemented:
 - BLE / SoftAP Wi-Fi provisioning via ESP-IDF `wifi_provisioning`;
 - authenticated `/api/device/voice` upload;
 - TTS reply WAV download and speaker playback;
-- MP3 media download and local playback;
+- MP3 HTTP streaming from `/api/device/media` (raw input callback, no SD cache);
 - K1 push-to-talk, K2 play/pause, K3 next/previous;
 - device-side `/api/device/player` for hardware controls;
 - MP3 progress reporting to `/api/device/player/progress` every 5 seconds;
+- MP3 streaming uses an authenticated HTTP read callback directly into the GMF decoder;
 - TTS/MP3 playback arbitration: TTS takes priority, MP3 pauses under TTS and resumes or applies the pending command afterward;
 - HTTP OTA with factory + two OTA application partitions;
 - automatic OTA check after boot and every 6 hours (configurable).
