@@ -302,7 +302,13 @@ esp_gmf_err_t Audio_Play_Stream(const char *path)
     s_stream_client = client;
     s_music_active = true;
 
-    err = esp_audio_simple_player_run(handle, "raw://stream/current.mp3", NULL);
+    esp_asp_music_info_t music_info = {
+        .sample_rate = 44100,
+        .bitrate = 128000,
+        .channels = 2,
+        .bits = 16,
+    };
+    err = esp_audio_simple_player_run(handle, "raw://stream/current.mp3", &music_info);
     if (err != ESP_GMF_ERR_OK) {
         ESP_LOGE(TAG, "stream play failed: %d", err);
         s_music_active = false;
