@@ -59,7 +59,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: v0.1.0
+          tag_name: v0.1.0-build${{ github.run_id }}
           release_name: ltvox-s3-firmware v0.1.0
           body: |
             ltvox-s3-firmware v0.1.0 public tokenless build.
