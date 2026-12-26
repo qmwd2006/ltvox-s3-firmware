@@ -16,24 +16,27 @@ state stay on the ltvox server.
 
 ## Status
 
-This repository starts from the board bring-up and ESP-SR audio pipeline. The
-server protocol and MP3 streaming are the next integration steps.
-
-Implemented/ported:
+Implemented:
 
 - board initialization, I2C/I2S, ES7210, ES8311;
 - TCA9555, buttons and RGB LED support;
 - ESP-SR AFE wake-word pipeline;
 - built-in `wn9_nihaoxiaozhi_tts` "你好小智" wake word configuration;
-- AEC enabled in the AFE configuration.
+- AEC enabled in the AFE configuration;
+- Wi-Fi station connection from menuconfig;
+- authenticated `/api/device/voice` upload;
+- TTS reply WAV download and speaker playback;
+- MP3 media download and local playback;
+- K1 push-to-talk, K2 play/pause, K3 next/previous;
+- device-side `/api/device/player` for hardware controls.
 
-Not yet implemented:
+Remaining for a production release:
 
-- Wi-Fi provisioning and HTTPS API client;
-- `/api/device/voice` upload and TTS reply playback;
-- remote MP3 streaming;
-- device progress reporting;
-- OTA and deep-sleep policy.
+- Wi-Fi provisioning UI/flow;
+- progress reporting from the MP3 player;
+- OTA;
+- deep-sleep policy;
+- real-board AEC/wake-word tuning and latency measurement.
 
 ## Build
 
