@@ -92,6 +92,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          repo: qmwd2006/ltvox-s3-firmware
           release-drop: true
           release-keep-count: 0
           release-drop-tag: true
