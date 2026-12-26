@@ -42,38 +42,64 @@ jobs:
             build/srmodels/srmodels.bin
             build/flasher_args.json
 
-      - name: Publish GitHub release
+      - name: Package release assets
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           . "$IDF_PATH/export.sh"
-          VERSION="$(sed -n 's/.*PROJECT_VER "\(.*\)".*/\1/p' CMakeLists.txt | head -n1)"
-          if [ -z "$VERSION" ]; then VERSION="0.1.0"; fi
-          TAG="v$VERSION"
-          ASSET="ltvox-s3-firmware.zip"
-          BIN="ltvox-s3-firmware.bin"
-          cp build/factory_01.bin "$BIN"
+          cp build/factory_01.bin ltvox-s3-firmware.bin
           (
             cd build
-            python -m zipfile -c "../$ASSET" factory_01.bin ota_data_initial.bin bootloader/bootloader.bin partition_table/partition-table.bin srmodels/srmodels.bin flasher_args.json
+            python3 -m zipfile -c ../ltvox-s3-firmware.zip factory_01.bin ota_data_initial.bin bootloader/bootloader.bin partition_table/partition-table.bin srmodels/srmodels.bin flasher_args.json
           )
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" "$BIN" --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" "$ASSET" "$BIN" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "ltvox-s3-firmware $VERSION" \
-              --notes "ltvox-s3-firmware $VERSION public tokenless build. Device token is configured through Wi-Fi provisioning custom-data endpoint."
-          fi
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName \
-            --jq ".[].tagName" | grep "^v" | while read -r old; do
-              if [ "$old" != "$TAG" ]; then
-                gh release delete "$old" --yes --cleanup-tag --repo "$GITHUB_REPOSITORY"
-              fi
-            done
+
+      - name: Create release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: v0.1.0
+          release_name: ltvox-s3-firmware v0.1.0
+          body: |
+            ltvox-s3-firmware v0.1.0 public tokenless build.
+            Device token is configured through Wi-Fi provisioning custom-data endpoint.
+          draft: false
+          prerelease: false
+
+      - name: Upload release zip
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outptus.upload_url }}
+          asset_path: ./ltvox-s3-firmware.zip
+          asset_name: ltvox-s3-firmware.zip
+          asset_content_type: application/zip
+
+      - name: Upload release app image
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outptus.upload_url }}
+          asset_path: ./ltvox-s3-firmware.bin
+          asset_name: ltvox-s3-firmware.bin
+          asset_content_type: application/octet-stream
+
+      - name: Keep only latest release
+        uses: sgpublic/delete-release-action@v1.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          release-drop: true
+          release-keep-count: 0
+          release-drop-tag: true
+          pre-release-drop: true
+          pre-release-keep-count: -1
+          pre-release-drop-tag: true
+          draft-drop: true
+          draft-drop-count: -1
 
   build-ble:
     runs-on: ubuntu-24.04
