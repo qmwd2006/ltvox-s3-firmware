@@ -63,7 +63,18 @@ static void finish_capture(void)
     set_rgb_mode(RGB_MODE_IDLE);
     voice_event_t event = VOICE_EVENT_SEND;
     xQueueSend(s_voice_queue, &event, pdMS_TO_TICKS(100));
-    ESP_LOGI(TAG, "capture finish, samples=%u", (unsigned)s_capture_len);
+    uint32_t peak = 0;
+    uint64_t sum_abs = 0;
+    const int16_t *samples = (const int16_t *)s_capture;
+    for (size_t i = 0; i < s_capture_len; i++) {
+        int32_t v = samples[i];
+        if (v < 0) v = -v;
+        if ((uint32_t)v > peak) peak = (uint32_t)v;
+        sum_abs += (uint32_t)v;
+    }
+    uint32_t avg = s_capture_len ? (uint32_t)(sum_abs / s_capture_len) : 0;
+    ESP_LOGI(TAG, "capture finish, samples=%u peak=%u avg=%u",
+             (unsigned)s_capture_len, (unsigned)peak, (unsigned)avg);
 }
 
 static void capture_audio_cb(const int16_t *data, int samples, void *user_data)
