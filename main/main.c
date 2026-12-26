@@ -213,18 +213,25 @@ static void key_cb(key_id_t id, key_event_t event, void *user_data)
     } else if (id == KEY_ID_10) {
         if (event == KEY_EVENT_SHORT_PRESS) {
             Audio_Pause_Play();
-            ltvox_api_player("pause", -1);
+            cJSON *reply = NULL;
+            ltvox_api_player("pause", -1, &reply);
+            ltvox_api_free_response(reply);
             set_rgb_mode(RGB_MODE_IDLE);
         } else if (event == KEY_EVENT_LONG_PRESS) {
             Audio_Resume_Play();
-            ltvox_api_player("resume", -1);
+            cJSON *reply = NULL;
+            ltvox_api_player("resume", -1, &reply);
+            ltvox_api_free_response(reply);
             set_rgb_mode(RGB_MODE_PLAYING);
         }
     } else if (id == KEY_ID_11) {
-        if (event == KEY_EVENT_SHORT_PRESS) {
-            ltvox_api_player("next", -1);
-        } else if (event == KEY_EVENT_LONG_PRESS) {
-            ltvox_api_player("previous", -1);
+        if (event == KEY_EVENT_SHORT_PRESS || event == KEY_EVENT_LONG_PRESS) {
+            cJSON *reply = NULL;
+            const char *action = event == KEY_EVENT_LONG_PRESS ? "previous" : "next";
+            if (ltvox_api_player(action, -1, &reply) == ESP_OK && reply) {
+                handle_command(reply);
+            }
+            ltvox_api_free_response(reply);
         }
     }
 }

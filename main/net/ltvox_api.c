@@ -183,8 +183,9 @@ esp_err_t ltvox_api_get_memory(const char *path, uint8_t **data, size_t *len)
     return ESP_OK;
 }
 
-esp_err_t ltvox_api_player(const char *action, int value)
+esp_err_t ltvox_api_player(const char *action, int value, cJSON **response)
 {
+    if (response) *response = NULL;
     char url[512];
     build_url(url, sizeof(url), "/api/device/player");
     char body[128];
@@ -193,10 +194,13 @@ esp_err_t ltvox_api_player(const char *action, int value)
     } else {
         snprintf(body, sizeof(body), "{\"action\":\"%s\"}", action);
     }
+    response_ctx_t ctx = {0};
     esp_http_client_config_t cfg = {
         .url = url,
         .method = HTTP_METHOD_POST,
         .timeout_ms = 10000,
+        .event_handler = http_event,
+        .user_data = &ctx,
         .crt_bundle_attach = esp_crt_bundle_attach,
     };
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
@@ -207,7 +211,16 @@ esp_err_t ltvox_api_player(const char *action, int value)
     esp_err_t err = esp_http_client_perform(client);
     int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
-    return (err == ESP_OK && status == 200) ? ESP_OK : ESP_FAIL;
+    if (err != ESP_OK || status != 200) {
+        ESP_LOGE(TAG, "player %s failed: %s HTTP %d", action, esp_err_to_name(err), status);
+        free(ctx.data);
+        return ESP_FAIL;
+    }
+    if (response && ctx.data) {
+        *response = cJSON_Parse(ctx.data);
+    }
+    free(ctx.data);
+    return ESP_OK;
 }
 
 void ltvox_api_free_response(cJSON *response)
