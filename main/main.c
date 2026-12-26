@@ -119,42 +119,48 @@ static void play_reply(const char *path)
     free(data);
 }
 
-static void handle_command(cJSON *json)
+static bool handle_command(cJSON *json)
 {
     cJSON *command = cJSON_GetObjectItem(json, "player_command");
-    if (!command) return;
+    if (!command) return false;
     cJSON *type = cJSON_GetObjectItem(command, "type");
-    if (!type || !cJSON_IsString(type)) return;
+    if (!type || !cJSON_IsString(type)) return false;
 
     const char *kind = type->valuestring;
     if (strcmp(kind, "play") == 0) {
         cJSON *url = cJSON_GetObjectItem(command, "url");
-        if (!url || !cJSON_IsString(url)) return;
+        if (!url || !cJSON_IsString(url)) return true;
         if (ltvox_api_download(url->valuestring, "/sdcard/ltvox-current.mp3") == ESP_OK) {
             Audio_Play_Music("file://sdcard/ltvox-current.mp3");
             set_rgb_mode(RGB_MODE_PLAYING);
         } else {
             ESP_LOGE(TAG, "MP3 download failed");
         }
+        return true;
     } else if (strcmp(kind, "pause") == 0) {
         Audio_Pause_Play();
         set_rgb_mode(RGB_MODE_IDLE);
+        return true;
     } else if (strcmp(kind, "resume") == 0) {
         Audio_Resume_Play();
         set_rgb_mode(RGB_MODE_PLAYING);
+        return true;
     } else if (strcmp(kind, "stop") == 0) {
         Audio_Stop_Play();
         set_rgb_mode(RGB_MODE_IDLE);
+        return true;
     } else if (strcmp(kind, "volume") == 0) {
         cJSON *value = cJSON_GetObjectItem(command, "value");
         if (value && cJSON_IsNumber(value)) {
             s_volume = (uint8_t)value->valueint;
             Volume_Adjustment(s_volume);
         }
+        return false;
     } else if (strcmp(kind, "mute") == 0) {
         Volume_Adjustment(0);
     } else if (strcmp(kind, "unmute") == 0) {
         Volume_Adjustment(s_volume);
+        return false;
     } else if (strcmp(kind, "ota") == 0) {
         cJSON *url = cJSON_GetObjectItem(command, "url");
         const char *path = (url && cJSON_IsString(url)) ? url->valuestring : "/api/device/firmware";
@@ -162,11 +168,14 @@ static void handle_command(cJSON *json)
             ESP_LOGI(TAG, "OTA started from %s", path);
             set_rgb_mode(RGB_MODE_IDLE);
         }
+        return false;
     } else if (strcmp(kind, "shutdown") == 0) {
         Audio_Stop_Play();
         audio_pa_enable(false);
         set_rgb_mode(RGB_MODE_IDLE);
+        return true;
     }
+    return false;
 }
 
 static void voice_worker(void *arg)
@@ -188,8 +197,8 @@ static void voice_worker(void *arg)
             if (reply && cJSON_IsString(reply) && reply->valuestring[0]) {
                 play_reply(reply->valuestring);
             }
-            handle_command(json);
-            if (s_resume_after_talk && Audio_Get_Current_State() != ESP_ASP_STATE_RUNNING) {
+            bool command_controls = handle_command(json);
+            if (!command_controls && s_resume_after_talk && Audio_Get_Current_State() != ESP_ASP_STATE_RUNNING) {
                 Audio_Resume_Play();
                 set_rgb_mode(RGB_MODE_PLAYING);
             }

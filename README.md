@@ -30,6 +30,7 @@ Implemented:
 - K1 push-to-talk, K2 play/pause, K3 next/previous;
 - device-side `/api/device/player` for hardware controls;
 - MP3 progress reporting to `/api/device/player/progress` every 5 seconds;
+- TTS/MP3 playback arbitration: TTS takes priority, MP3 pauses under TTS and resumes or applies the pending command afterward;
 - HTTP OTA with factory + two OTA application partitions;
 - automatic OTA check after boot and every 6 hours (configurable).
 

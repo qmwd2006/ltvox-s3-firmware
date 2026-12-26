@@ -35,6 +35,7 @@ esp_asp_state_t Audio_Get_Current_State(void);
 uint32_t Audio_Get_PlayedMs(void);
 uint32_t Audio_Get_DurationMs(void);
 bool Audio_Is_MusicActive(void);
+void Audio_Handle_Tts_End(bool was_mp3_running);
 
 #ifdef __cplusplus
 }

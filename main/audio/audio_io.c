@@ -8,8 +8,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "tca9555_driver.h"
+#include "audio_driver.h"
 
 static const char *TAG = "ltvox/audio";
+static volatile bool s_tts_active;
+
+bool audio_is_tts_playing(void)
+{
+    return s_tts_active;
+}
 
 void audio_pa_enable(bool enable)
 {
@@ -90,14 +97,25 @@ esp_err_t audio_play_wav(const uint8_t *wav, size_t len)
 
     const int16_t *samples = (const int16_t *)pcm;
     size_t frames = pcm_len / (channels * sizeof(int16_t));
+    bool was_mp3_running = Audio_Get_Current_State() == ESP_ASP_STATE_RUNNING;
+    if (was_mp3_running) Audio_Pause_Play();
+    s_tts_active = true;
+
+    esp_err_t err;
     if (channels == 1) {
-        return audio_play_pcm16(samples, frames);
+        err = audio_play_pcm16(samples, frames);
+    } else {
+        int16_t *mono = malloc(frames * sizeof(int16_t));
+        if (!mono) {
+            err = ESP_ERR_NO_MEM;
+        } else {
+            for (size_t i = 0; i < frames; i++) mono[i] = samples[i * channels];
+            err = audio_play_pcm16(mono, frames);
+            free(mono);
+        }
     }
 
-    int16_t *mono = malloc(frames * sizeof(int16_t));
-    if (!mono) return ESP_ERR_NO_MEM;
-    for (size_t i = 0; i < frames; i++) mono[i] = samples[i * channels];
-    esp_err_t err = audio_play_pcm16(mono, frames);
-    free(mono);
+    s_tts_active = false;
+    Audio_Handle_Tts_End(was_mp3_running);
     return err;
 }

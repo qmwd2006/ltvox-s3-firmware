@@ -2,6 +2,7 @@
 
 #include "tca9555_driver.h"
 #include "bsp_board.h"
+#include "audio_io.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -22,6 +23,10 @@ static volatile uint8_t s_channels;
 static volatile uint8_t s_bits;
 static volatile uint32_t s_duration_ms;
 static uint32_t s_file_size;
+static volatile bool s_pending_stop;
+static volatile bool s_pending_resume;
+static volatile bool s_pending_play;
+static char s_pending_url[512];
 
 static void Audio_PA_EN(void)
 {
@@ -96,6 +101,16 @@ static void pipeline_init(void)
 
 esp_gmf_err_t Audio_Play_Music(const char* url)
 {
+    if (audio_is_tts_playing()) {
+        strlcpy(s_pending_url, url ? url : "", sizeof(s_pending_url));
+        s_pending_play = true;
+        s_pending_resume = false;
+        s_pending_stop = false;
+        return ESP_OK;
+    }
+    s_pending_play = false;
+    s_pending_resume = false;
+    s_pending_stop = false;
     esp_audio_simple_player_stop(handle);
     s_music_active = false;
     s_played_bytes = 0;
@@ -126,6 +141,13 @@ esp_gmf_err_t Audio_Play_Music(const char* url)
 
 esp_gmf_err_t Audio_Stop_Play(void)
 {
+    if (audio_is_tts_playing()) {
+        s_pending_stop = true;
+        s_pending_resume = false;
+        s_pending_play = false;
+        return ESP_OK;
+    }
+    s_pending_stop = false;
     s_music_active = false;
     esp_gmf_err_t err = esp_audio_simple_player_stop(handle);
     Audio_PA_DIS();
@@ -134,6 +156,13 @@ esp_gmf_err_t Audio_Stop_Play(void)
 
 esp_gmf_err_t Audio_Resume_Play(void)
 {
+    if (audio_is_tts_playing()) {
+        s_pending_stop = false;
+        s_pending_resume = true;
+        s_pending_play = false;
+        return ESP_OK;
+    }
+    s_pending_resume = false;
     esp_gmf_err_t err = esp_audio_simple_player_resume(handle);
     Audio_PA_EN();
     return err;
@@ -141,6 +170,12 @@ esp_gmf_err_t Audio_Resume_Play(void)
 
 esp_gmf_err_t Audio_Pause_Play(void)
 {
+    if (audio_is_tts_playing()) {
+        s_pending_resume = false;
+        s_pending_play = false;
+        return ESP_OK;
+    }
+    s_pending_resume = false;
     esp_gmf_err_t err = esp_audio_simple_player_pause(handle);
     Audio_PA_DIS();
     return err;
@@ -157,6 +192,29 @@ esp_asp_state_t Audio_Get_Current_State(void)
     return state;
 }
 
+
+void Audio_Handle_Tts_End(bool was_mp3_running)
+{
+    if (s_pending_stop) {
+        s_pending_stop = false;
+        s_pending_resume = false;
+        s_pending_play = false;
+        Audio_Stop_Play();
+        return;
+    }
+    if (s_pending_play) {
+        char url[512];
+        strlcpy(url, s_pending_url, sizeof(url));
+        s_pending_play = false;
+        s_pending_resume = false;
+        Audio_Play_Music(url);
+        return;
+    }
+    if (s_pending_resume || was_mp3_running) {
+        s_pending_resume = false;
+        Audio_Resume_Play();
+    }
+}
 
 uint32_t Audio_Get_PlayedMs(void)
 {
