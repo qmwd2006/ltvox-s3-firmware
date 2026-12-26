@@ -43,6 +43,7 @@ jobs:
             build/flasher_args.json
 
       - name: Publish GitHub release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
