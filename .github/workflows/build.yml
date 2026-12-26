@@ -21,6 +21,14 @@ jobs:
           path: /root/.espressif
           key: esp-idf-${{ runner.os }}-release-v5.5
 
+      - name: Inject device secret
+        env:
+          LTVOX_DEVICE_TOKEN: ${{ secrets.LTVOX_DEVICE_TOKEN }}
+        run: |
+          if [ -n "$LTVOX_DEVICE_TOKEN" ]; then
+            sed -i "s|^CONFIG_LTVOX_DEVICE_TOKEN=.*|CONFIG_LTVOX_DEVICE_TOKEN=\"$LTVOX_DEVICE_TOKEN\"|" sdkconfig
+          fi
+
       - name: Build
         shell: bash
         run: |
@@ -32,9 +40,11 @@ jobs:
         with:
           name: ltvox-s3-firmware
           path: |
-            build/*.bin
-            build/*.elf
-            build/*.map
+            build/factory_01.bin
+            build/ota_data_initial.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/srmodels/srmodels.bin
             build/flasher_args.json
 
   build-ble:
@@ -51,6 +61,14 @@ jobs:
           path: /root/.espressif
           key: esp-idf-ble-${{ runner.os }}-release-v5.5
 
+      - name: Inject device secret
+        env:
+          LTVOX_DEVICE_TOKEN: ${{ secrets.LTVOX_DEVICE_TOKEN }}
+        run: |
+          if [ -n "$LTVOX_DEVICE_TOKEN" ]; then
+            sed -i "s|^CONFIG_LTVOX_DEVICE_TOKEN=.*|CONFIG_LTVOX_DEVICE_TOKEN=\"$LTVOX_DEVICE_TOKEN\"|" sdkconfig
+          fi
+
       - name: Build BLE provisioning variant
         shell: bash
         run: |
@@ -64,6 +82,9 @@ jobs:
         with:
           name: ltvox-s3-firmware-ble
           path: |
-            build-ble/*.bin
-            build-ble/*.elf
-            build-ble/*.map
+            build-ble/factory_01.bin
+            build-ble/ota_data_initial.bin
+            build-ble/bootloader/bootloader.bin
+            build-ble/partition_table/partition-table.bin
+            build-ble/srmodels/srmodels.bin
+            build-ble/flasher_args.json
