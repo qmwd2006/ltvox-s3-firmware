@@ -42,6 +42,13 @@ config LTVOX_AFE_INTPUT_FORMAT
         slot 0 mic, slot 1 MIC3 loopback, slot 2 mic, slot 3 dead.
         Use RMNM only if the board revision has reference on slot 0.
 
+config LTVOX_FACTORY_RESET_MS
+    int "K2+K3 factory reset hold time (ms)"
+    default 5000
+    help
+        Hold K2 and K3 together for this duration to erase Wi-Fi provisioning
+        credentials from NVS and restart into provisioning mode.
+
 config LTVOX_OTA_AUTO_CHECK
     bool "Check for firmware updates automatically"
     default y

@@ -34,6 +34,10 @@ typedef enum {
 static int16_t *s_capture;
 static size_t s_capture_len;
 static volatile bool s_capture_active;
+static volatile bool s_key2_down;
+static volatile bool s_key3_down;
+static volatile bool s_factory_reset_pending;
+static volatile bool s_factory_reset_combo;
 static QueueHandle_t s_voice_queue;
 static uint8_t s_volume = PLAYER_VOLUME;
 static bool s_resume_after_talk;
@@ -288,9 +292,53 @@ static void speech_event_cb(esp_sr_rec_event_t event, esp_sr_evt_data_t data, vo
     }
 }
 
+static void factory_reset_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)CONFIG_LTVOX_FACTORY_RESET_MS));
+    if (!s_factory_reset_pending || !s_key2_down || !s_key3_down) {
+        s_factory_reset_pending = false;
+        vTaskDelete(NULL);
+        return;
+    }
+    s_factory_reset_pending = false;
+    ESP_LOGI(TAG, "K2+K3 factory reset: clearing NVS");
+    Audio_Stop_Play();
+    audio_pa_enable(false);
+    set_rgb_mode(RGB_MODE_IDLE);
+    ltvox_wifi_reset();
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_restart();
+    vTaskDelete(NULL);
+}
+
 static void key_cb(key_id_t id, key_event_t event, void *user_data)
 {
     (void)user_data;
+    bool was_combo = s_factory_reset_combo;
+    if (id == KEY_ID_10) {
+        if (event == KEY_EVENT_PRESS) s_key2_down = true;
+        if (event == KEY_EVENT_RELEASE) s_key2_down = false;
+    } else if (id == KEY_ID_11) {
+        if (event == KEY_EVENT_PRESS) s_key3_down = true;
+        if (event == KEY_EVENT_RELEASE) s_key3_down = false;
+    }
+    if ((id == KEY_ID_10 || id == KEY_ID_11) &&
+        s_key2_down && s_key3_down && !s_factory_reset_combo) {
+        s_factory_reset_combo = true;
+        s_factory_reset_pending = true;
+        xTaskCreate(factory_reset_task, "factory-reset", 4096, NULL, 2, NULL);
+        ESP_LOGI(TAG, "K2+K3 pressed; hold for factory reset");
+        return;
+    }
+    if (was_combo) {
+        if ((id == KEY_ID_10 || id == KEY_ID_11) && event == KEY_EVENT_RELEASE) {
+            s_factory_reset_pending = false;
+            if (!s_key2_down && !s_key3_down) s_factory_reset_combo = false;
+        }
+        return;
+    }
+    if (s_factory_reset_combo) return;
     if (id == KEY_ID_9) {
         if (event == KEY_EVENT_PRESS) start_capture();
         if (event == KEY_EVENT_RELEASE) finish_capture();

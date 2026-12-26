@@ -124,6 +124,10 @@ ltvox1234
 Change `LTVOX_PROV_POP` for a real deployment. After credentials are supplied,
 the device stores them in NVS and connects as a station.
 
+Hold K2 + K3 together for `LTVOX_FACTORY_RESET_MS` (default 5000 ms) to stop
+playback, erase the NVS provisioning credentials and restart into provisioning
+mode.
+
 ## OTA
 
 Partition layout:

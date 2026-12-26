@@ -147,3 +147,17 @@ bool ltvox_wifi_connected(void)
 {
     return s_connected;
 }
+
+esp_err_t ltvox_wifi_reset(void)
+{
+    ESP_LOGI(TAG, "resetting Wi-Fi credentials and NVS partition");
+    s_connected = false;
+    wifi_prov_mgr_stop_provisioning();
+    esp_err_t err = wifi_prov_mgr_reset_provisioning();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "wifi settings restore returned %d", err);
+    }
+    nvs_flash_erase();
+    nvs_flash_init();
+    return ESP_OK;
+}
