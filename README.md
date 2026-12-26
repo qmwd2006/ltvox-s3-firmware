@@ -23,20 +23,21 @@ Implemented:
 - ESP-SR AFE wake-word pipeline;
 - built-in `wn9_nihaoxiaozhi_tts` "你好小智" wake word configuration;
 - AEC enabled in the AFE configuration;
-- Wi-Fi station connection from menuconfig;
+- BLE / SoftAP Wi-Fi provisioning via ESP-IDF `wifi_provisioning`;
 - authenticated `/api/device/voice` upload;
 - TTS reply WAV download and speaker playback;
 - MP3 media download and local playback;
 - K1 push-to-talk, K2 play/pause, K3 next/previous;
 - device-side `/api/device/player` for hardware controls;
-- MP3 progress reporting to `/api/device/player/progress` every 5 seconds.
+- MP3 progress reporting to `/api/device/player/progress` every 5 seconds;
+- HTTP OTA with factory + two OTA application partitions;
+- automatic OTA check after boot and every 6 hours (configurable).
 
 Remaining for a production release:
 
-- Wi-Fi provisioning UI/flow;
-- OTA;
 - deep-sleep policy;
-- real-board AEC/wake-word tuning and latency measurement.
+- real-board AEC/wake-word tuning and latency measurement;
+- signed firmware images / secure boot.
 
 ## Build
 
@@ -106,6 +107,26 @@ ltvox1234
 
 Change `LTVOX_PROV_POP` for a real deployment. After credentials are supplied,
 the device stores them in NVS and connects as a station.
+
+## OTA
+
+Partition layout:
+
+```text
+factory 3 MB
+ota_0   3 MB
+ota_1   3 MB
+model   5900 KB
+```
+
+`main/net/ota.c` downloads `/api/device/firmware`, verifies the image with
+`esp_ota_end()`, sets the next boot partition and reboots. The current image
+version is `PROJECT_VER` and is sent as `X-Current-Version`; the server returns
+`204` when the version is unchanged.
+
+The device checks automatically after Wi-Fi is connected and then every
+`LTVOX_OTA_CHECK_INTERVAL_MIN` minutes. A server command with
+`player_command.type == "ota"` also starts an update.
 
 ## Server
 
