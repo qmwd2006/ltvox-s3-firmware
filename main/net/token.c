@@ -36,7 +36,7 @@ void ltvox_token_load(void)
     }
     if (err != ESP_OK) return;
 
-    nvs_handle_t handle = NULL;
+    nvs_handle_t handle = 0;
     if (nvs_open("ltvox", NVS_READWRITE, &handle) != ESP_OK) return;
     size_t size = 0;
     if (nvs_get_str(handle, "device_token", NULL, &size) == ESP_OK &&
@@ -66,7 +66,7 @@ esp_err_t ltvox_token_save(const char *token)
     }
     if (err != ESP_OK) return err;
 
-    nvs_handle_t handle = NULL;
+    nvs_handle_t handle = 0;
     err = nvs_open("ltvox", NVS_READWRITE, &handle);
     if (err != ESP_OK) return err;
     err = nvs_set_str(handle, "device_token", token);
