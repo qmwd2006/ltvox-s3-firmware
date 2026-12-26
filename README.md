@@ -119,6 +119,9 @@ ota_1   3 MB
 model   5900 KB
 ```
 
+The Actions artifact app image is `build/factory_01.bin`; serve it as
+`--firmware-file` with `--firmware-version 0.1.0`.
+
 `main/net/ota.c` downloads `/api/device/firmware`, verifies the image with
 `esp_ota_end()`, sets the next boot partition and reboots. The current image
 version is `PROJECT_VER` and is sent as `X-Current-Version`; the server returns
