@@ -31,6 +31,8 @@ Implemented:
 - device-side `/api/device/player` for hardware controls;
 - MP3 progress reporting to `/api/device/player/progress` every 5 seconds;
 - MP3 streaming uses an authenticated HTTP read callback directly into the GMF decoder;
+- boot state restore: reads `/api/device/state`, applies volume and starts the saved current track;
+- automatic OTA checks are skipped during capture and TTS playback;
 - TTS/MP3 playback arbitration: TTS takes priority, MP3 pauses under TTS and resumes or applies the pending command afterward;
 - HTTP OTA with factory + two OTA application partitions;
 - automatic OTA check after boot and every 6 hours (configurable).

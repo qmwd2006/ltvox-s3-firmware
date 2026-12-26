@@ -209,6 +209,41 @@ static void voice_worker(void *arg)
     }
 }
 
+static void boot_state_worker(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    while (!ltvox_wifi_connected()) {
+        vTaskDelay(pdMS_TO_TICKS(2000));
+    }
+    if (s_capture_active || audio_is_tts_playing()) return;
+
+    cJSON *state = NULL;
+    if (ltvox_api_state(&state) != ESP_OK || !state) return;
+
+    cJSON *volume = cJSON_GetObjectItem(state, "volume");
+    if (volume && cJSON_IsNumber(volume)) {
+        s_volume = (uint8_t)volume->valueint;
+        Volume_Adjustment(s_volume);
+    }
+    cJSON *current = cJSON_GetObjectItem(state, "current");
+    cJSON *status = cJSON_GetObjectItem(state, "status");
+    if (current && cJSON_IsString(current) && current->valuestring[0] &&
+        status && cJSON_IsString(status) &&
+        (strcmp(status->valuestring, "playing") == 0 || strcmp(status->valuestring, "paused") == 0)) {
+        char media[512];
+        snprintf(media, sizeof(media), "/api/device/media/%s", current->valuestring);
+        if (Audio_Play_Stream(media) == ESP_OK) {
+            if (strcmp(status->valuestring, "paused") == 0) {
+                Audio_Pause_Play();
+            } else {
+                set_rgb_mode(RGB_MODE_PLAYING);
+            }
+        }
+    }
+    ltvox_api_free_response(state);
+}
+
 static void progress_worker(void *arg)
 {
     (void)arg;
@@ -233,7 +268,8 @@ static void ota_check_worker(void *arg)
             vTaskDelay(pdMS_TO_TICKS(30000));
             continue;
         }
-        if (!s_capture_active && Audio_Get_Current_State() != ESP_ASP_STATE_RUNNING) {
+        if (!s_capture_active && !audio_is_tts_playing() &&
+            Audio_Get_Current_State() != ESP_ASP_STATE_RUNNING) {
             ltvox_ota_start("/api/device/firmware");
         }
         vTaskDelay(interval);
@@ -305,6 +341,7 @@ void app_main(void)
     s_voice_queue = xQueueCreate(VOICE_QUEUE_LEN, sizeof(voice_event_t));
     xTaskCreate(voice_worker, "voice", 8192, NULL, 4, NULL);
     xTaskCreate(progress_worker, "progress", 4096, NULL, 3, NULL);
+    xTaskCreate(boot_state_worker, "boot-state", 4096, NULL, 2, NULL);
 #if CONFIG_LTVOX_OTA_AUTO_CHECK
     xTaskCreate(ota_check_worker, "ota-check", 4096, NULL, 2, NULL);
 #endif

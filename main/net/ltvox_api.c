@@ -256,6 +256,39 @@ esp_err_t ltvox_api_progress(int position_ms, int duration_ms)
     return ESP_OK;
 }
 
+esp_err_t ltvox_api_state(cJSON **response)
+{
+    if (!response) return ESP_ERR_INVALID_ARG;
+    *response = NULL;
+    char url[512];
+    build_url(url, sizeof(url), "/api/device/state");
+    response_ctx_t ctx = {0};
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .method = HTTP_METHOD_GET,
+        .timeout_ms = 10000,
+        .event_handler = http_event,
+        .user_data = &ctx,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client) return ESP_ERR_NO_MEM;
+    set_headers(client);
+    esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    if (err != ESP_OK || status != 200 || !ctx.data) {
+        ESP_LOGD(TAG, "state GET failed: %s HTTP %d", esp_err_to_name(err), status);
+        free(ctx.data);
+        return ESP_FAIL;
+    }
+    cJSON *json = cJSON_Parse(ctx.data);
+    free(ctx.data);
+    if (!json) return ESP_ERR_INVALID_RESPONSE;
+    *response = json;
+    return ESP_OK;
+}
+
 void ltvox_api_free_response(cJSON *response)
 {
     if (response) cJSON_Delete(response);
