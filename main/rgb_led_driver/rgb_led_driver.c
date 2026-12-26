@@ -37,7 +37,7 @@ typedef struct {
 
 static led_strip_handle_t led_strip;
 static QueueHandle_t g_msg_queue;
-static RGB_example_color_t RGB_color = RGB_COLOR_WHITE;
+static RGB_example_color_t RGB_color = RGB_COLOR_GREEN;
 
 led_strip_handle_t configure_led(void)
 {
@@ -70,7 +70,7 @@ led_strip_handle_t configure_led(void)
 }
 
 
-#define LED_BRIGHTNESS_PERCENT 50
+#define LED_BRIGHTNESS_PERCENT 20
 
 void _set_single_led_color(RGB_example_color_t color ,uint32_t led_index)
 {
