@@ -1,0 +1,28 @@
+menu "ltvox device"
+
+config LTVOX_SERVER_URL
+    string "Server base URL"
+    default "https://music-player.cleanssh.com"
+    help
+        Base HTTPS URL of the ltvox server.
+
+config LTVOX_DEVICE_TOKEN
+    string "Device bearer token"
+    default ""
+    help
+        Token written to /root/ltvox-device.token on the server.
+        Do not commit this value.
+
+config LTVOX_DEVICE_ID
+    string "Device ID"
+    default "waveshare-s3-audio-01"
+
+config LTVOX_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+
+config LTVOX_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+
+endmenu

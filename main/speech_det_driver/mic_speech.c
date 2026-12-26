@@ -21,6 +21,9 @@ static esp_afe_sr_iface_t *afe_handle = NULL;
 static volatile int task_flag = 0;
 srmodel_list_t *models = NULL;
 static esp_sr_event_callback_t spench_callback =  NULL;
+static esp_sr_audio_callback_t audio_callback = NULL;
+static void *audio_user_data = NULL;
+static volatile bool capture_flag = 0;
 
 void feed_Task(void *arg)
 {
@@ -85,6 +88,10 @@ void detect_Task(void *arg)
                 spench_callback(ESP_SR_EVT_AWAKEN,evtdata,NULL);
             }
             wakeup_flag = 1;
+        }
+
+        if (capture_flag && audio_callback != NULL && res->data != NULL && res->data_size > 0) {
+            audio_callback(res->data, res->data_size / sizeof(int16_t), audio_user_data);
         }
 
         esp_task_wdt_reset();
@@ -159,4 +166,21 @@ esp_err_t Speech_register_callback(esp_sr_event_callback_t callback)
     if (!callback) return ESP_ERR_INVALID_ARG;
     spench_callback = callback;
     return ESP_OK;
+}
+
+esp_err_t Speech_register_audio_callback(esp_sr_audio_callback_t callback, void *user_data)
+{
+    audio_callback = callback;
+    audio_user_data = user_data;
+    return ESP_OK;
+}
+
+void Speech_StartCapture(void)
+{
+    capture_flag = true;
+}
+
+void Speech_StopCapture(void)
+{
+    capture_flag = false;
 }

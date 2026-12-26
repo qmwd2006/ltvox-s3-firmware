@@ -18,6 +18,8 @@ typedef enum {
 
 // 按键事件
 typedef enum {
+    KEY_EVENT_PRESS,
+    KEY_EVENT_RELEASE,
     KEY_EVENT_SHORT_PRESS,  // 短按（按下后松开，时间<1s）
     KEY_EVENT_LONG_PRESS    // 长按（按下超过1s）
 } key_event_t;

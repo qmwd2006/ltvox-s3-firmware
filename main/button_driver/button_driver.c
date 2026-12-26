@@ -64,11 +64,17 @@ static void scan_timer_ccan(void *arg)
                 // 刚按下：记录开始时间
                 key->press_start = now;
                 key->long_triggered = false;
+                if (s_callback) {
+                    s_callback(key_id, KEY_EVENT_PRESS, s_user_data);
+                }
                 ESP_LOGD(TAG, "按键%d: 按下", key_id);
             } 
             else if (!key->is_pressed && key->last_pressed) {
                 // 刚松开：判断短按
                 uint32_t press_time = now - key->press_start;
+                if (s_callback) {
+                    s_callback(key_id, KEY_EVENT_RELEASE, s_user_data);
+                }
                 if (press_time < LONG_PRESS_MS && !key->long_triggered) {
                     if (s_callback) {
                         s_callback(key_id, KEY_EVENT_SHORT_PRESS, s_user_data);

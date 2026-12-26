@@ -1,16 +1,17 @@
-# 初始化源文件和包含目录
 set(SOURCES
-    "./main.c" 
+    "./main.c"
     "./hardeware_driver/bsp_board.c"
     "./speech_det_driver/mic_speech.c"
     "./audio_play_driver/audio_driver.c"
     "./tca9555_driver/tca9555_driver.c"
     "./button_driver/button_driver.c"
     "./rgb_led_driver/rgb_led_driver.c"
-    
+    "./net/wifi.c"
+    "./net/ltvox_api.c"
+    "./audio/audio_io.c"
 )
 
-set(INCLUDE_DIRS 
+set(INCLUDE_DIRS
     "."
     "./hardeware_driver"
     "./speech_det_driver"
@@ -18,11 +19,12 @@ set(INCLUDE_DIRS
     "./tca9555_driver"
     "./button_driver"
     "./rgb_led_driver"
+    "./net"
+    "./audio"
 )
 
-
-# 注册组件
 idf_component_register(
     SRCS ${SOURCES}
     INCLUDE_DIRS ${INCLUDE_DIRS}
+    REQUIRES json esp_http_client esp-tls nvs_flash esp_wifi esp_netif esp_event
 )
