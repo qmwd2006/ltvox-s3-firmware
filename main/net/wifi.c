@@ -137,12 +137,21 @@ esp_err_t ltvox_wifi_start(void)
 #else
     ESP_LOGI(TAG, "transport: SoftAP");
 #endif
-    wifi_prov_mgr_endpoint_create("token");
+    wifi_prov_mgr_endpoint_create("custom-data");
     esp_err_t start_err = wifi_prov_mgr_start_provisioning(
         WIFI_PROV_SECURITY_1, (const void *)pop, service_name, NULL);
     if (start_err == ESP_OK) {
-        wifi_prov_mgr_endpoint_register("token", ltvox_token_endpoint, NULL);
+        wifi_prov_mgr_endpoint_register("custom-data", ltvox_token_endpoint, NULL);
     }
+#if CONFIG_LTVOX_PROV_BLE
+    printf("Copy paste the below URL in a browser for QR provisioning.\n"
+           "https://espressif.github.io/esp-jumpstart/qrcode.html?data={\"ver\":\"v1\",\"name\":\"%s\",\"pop\":\"%s\",\"transport\":\"ble\"}\n",
+           service_name, pop);
+#else
+    printf("Copy paste the below URL in a browser for QR provisioning.\n"
+           "https://espressif.github.io/esp-jumpstart/qrcode.html?data={\"ver\":\"v1\",\"name\":\"%s\",\"pop\":\"%s\",\"transport\":\"softap\"}\n",
+           service_name, pop);
+#endif
     return start_err == ESP_OK ? ESP_ERR_NOT_FINISHED : start_err;
 }
 
