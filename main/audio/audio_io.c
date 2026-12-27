@@ -97,6 +97,9 @@ esp_err_t audio_play_wav(const uint8_t *wav, size_t len)
 
     const int16_t *samples = (const int16_t *)pcm;
     size_t frames = pcm_len / (channels * sizeof(int16_t));
+    ESP_LOGI(TAG, "WAV play: channels=%u rate=%lu bits=%u frames=%u",
+             (unsigned)channels, (unsigned long)rate, (unsigned)bits,
+             (unsigned)frames);
     bool was_mp3_running = Audio_Get_Current_State() == ESP_ASP_STATE_RUNNING;
     if (was_mp3_running) Audio_Pause_Play();
     s_tts_active = true;
