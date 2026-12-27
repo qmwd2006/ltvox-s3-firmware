@@ -8,6 +8,8 @@
 #include <vector>
 
 struct AudioStreamPacket {
+    // Raw PCM captured for ltvox WAV uplink (mono 16k).
+    std::vector<int16_t> pcm;
     int sample_rate = 0;
     int frame_duration = 0;
     uint32_t timestamp = 0;
@@ -60,6 +62,8 @@ public:
     virtual bool OpenAudioChannel() = 0;
     virtual void CloseAudioChannel(bool send_goodbye = true) = 0;
     virtual bool IsAudioChannelOpened() const = 0;
+    virtual bool UusesRawPcmUplink() const { return false; }
+    virtual void SetPcmPlaybackCallback(std::function<void(std::vector<int16_t>&&)> cb) {}
     virtual bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) = 0;
     virtual void SendWakeWordDetected(const std::string& wake_word);
     virtual void SendStartListening(ListeningMode mode);

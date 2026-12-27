@@ -1,0 +1,269 @@
+#include "ltvox_protocol.h"
+
+#include "board.h"
+#include "settings.h"
+#include <http.h>
+#include <cJSON.h>
+#include <esp_log.h>
+#include <cstring>
+
+#define TAG "LtvoxProtocol"
+
+#if !defined(CONFIG_LTVOX_SERVER_URL)
+#define CONFIG_LTVOX_SERVER_URL "https://music-player.cleanssh.com"
+#endif
+#if !defined(CONFIG_LTVOX_DEVICE_ID)
+#define CONFIG_LTVOX_DEVICE_ID "waveshare-s3-audio-01"
+#endif
+
+LtvoxProtocol::LtvoxProtocol() {
+    server_url_ = CONFIG_LTVOX_SERVER_URL;
+    Settings settings("ltvox", false);
+    token_ = settings.GetString("device_token");
+    device_id_ = settings.GetString("device_id");
+    if (device_id_.empty()) {
+        device_id_ = CONFIG_LTVOX_DEVICE_ID;
+    }
+    session_id_ = device_id_;
+    server_sample_rate_ = 16000;
+    server_frame_duration_ = 60;
+}
+
+bool LtvoxProtocol::Start() {
+    if (on_connected_) {
+        on_connected_();
+    }
+    ESP_LOGI(TAG, "Ltvox protocol started, device_id=%s token=%s", device_id_.c_str(),
+             token_.empty() ? "missing" : "set");
+    return true;
+}
+
+bool LtvoxProtocol::OpenAudioChannel() {
+    channel_open_ = true;
+    if (on_audio_channel_opened_) {
+        on_audio_channel_opened_();
+    }
+    return true;
+}
+
+void LtvoxProtocol::CloseAudioChannel(bool send_goodbye) {
+    if (channel_open_ && send_goodbye) {
+        SendText("{\"type\":\"listen\",\"state\":\"stop\"}");
+    }
+    channel_open_ = false;
+    if (on_audio_channel_closed_) {
+        on_audio_channel_closed_();
+    }
+}
+
+bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
+    if (!packe) {
+        return false;
+    }
+    if (capturing_ && !packe->pcm.empty()) {
+        if (pcm_.size() + packe->pcm.size() > 16000u * 20u) {
+            return true;
+        }
+        for (size_t i = 0; i < packe->pcm.size(); ++i) {
+            pcm_.push_back(packe->pcm[i]);
+        }
+    }
+    return true;
+}
+
+bool LtvoxProtocol::SendText(const std::string& text) {
+    if (text.find("listen") != std::string::npos) {
+        if (text.find("\"state\":\"start\"") != std::string::npos ||
+            text.find("\"state\":\"detect\"") != std::string::npos) {
+            capturing_ = true;
+            pcm_.clear();
+            OpenAudioChannel();
+        } else if (text.find("\"state\":\"stop\"") != std::string::npos ||
+                   text.find("\"type\":\"abort\"") != std::string::npos) {
+            capturing_ = false;
+            UploadVoice();
+        }
+    }
+    return true;
+}
+
+bool LtvoxProtocol::UploadVoice() {
+    if (pcm_.empty()) {
+        return false;
+    }
+    if (token_.empty()) {
+        SetError("ltvox token missing in NVS");
+        pcm_.clear();
+        return false;
+    }
+    std::vector<uint8_t> wav;
+    const size_t data_len = pcm_.size() * 2u;
+    wav.resize(44u + data_len);
+    auto w16 = [&wav](size_t off, uint16_t v) {
+        wav[off] = (uint8_t)(v & 0xffu);
+        wav[off + 1] = (uint8_t)((v >> 8) & 0xffu);
+    };
+    auto w32 = [&wav](size_t off, uint32_t v) {
+        wav[off] = (uint8_t)(v & 0xffu);
+        wav[off + 1] = (uint8_t)((v >> 8) & 0xffu);
+        wav[off + 2] = (uint8_t)((v >> 16) & 0xffu);
+        wav[off + 3] = (uint8_t)((v >> 24) & 0xffu);
+    };
+    std::memcpy(wav.data(), "RIFF", 4);
+    w32(4, 36u + data_len);
+    std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+    w32(16, 16);
+    w16(20, 1);
+    w16(22, 1);
+    w32(24, 16000);
+    w32(28, 32000);
+    w16(32, 2);
+    w16(34, 16);
+    std::memcpy(wav.data() + 36, "data", 4);
+    w32(40, data_len);
+    for (size_t i = 0; i < pcm_.size(); ++i) {
+        const uint16_t v = (uint16_t)pcm_[i];
+        wav[44 + i * 2] = (uint8_t)(v & 0xffu);
+        wav[45 + i * 2] = (uint8_t)((v >> 8) & 0xffu);
+    }
+    pcm_.clear();
+
+    auto network = Board::GetInstance().GetNetwork();
+    if (!network) {
+        SetError("ltvox network unavailable");
+        return false;
+    }
+    auto http = network->CreateHttp(0);
+    http->SetHeader("Authorization", "Bearer " + token_);
+    http->SetHeader("X-Device-Id", device_id_);
+    http->SetHeader("Content-Type", "audio/wav");
+    http->SetHeader("Accept", "application/json");
+    http->SetContent(std::string(reinterpret_cast<const char*>(wav.data()), wav.size()));
+    const std::string url = server_url_ + "/api/device/voice";
+    if (auto opened = http->Open("POST", url); !opened) {
+        SetError("ltvox voice HTTP open failed", opened.error().ToString());
+        return false;
+    }
+    auto status = http->GetStatusCode();
+    if (!status) {
+        SetError("ltvox voice status read failed", status.error().ToString());
+        return false;
+    }
+    std::string body = http->ReadAll();
+    http->Close();
+    if (*status != 200) {
+        ESP_LOGE(TAG, "Voice upload failed: %d %s", *status, body.c_str());
+        SetError("ltvox voice upload failed");
+        return false;
+    }
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (!root) {
+        SetError("ltvox voice response JSON invalid");
+        return false;
+    }
+    auto reply_url = cJSON_GetObjectItem(root, "reply_url");
+    if (reply_url && cJSON_IsString(reply_url) && reply_url->valuestring[0]) {
+        PlayWavUrl(std::string(reply_url->valuestring));
+    }
+    auto reply_text = cJSON_GetObjectItem(root, "reply_text");
+    if (reply_text && cJSON_IsString(reply_text)) {
+        ESP_LOGI(TAG, "ltvox reply: %s", reply_text->valuestring);
+    }
+    cJSON_Delete(root);
+    return true;
+}
+
+void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
+    std::string url = raw_url;
+    if (url.length() > 0 && url[0] == '/') {
+        url = server_url_ + url;
+    }
+    auto network = Board::GetInstance().GetNetwork();
+    if (!network) {
+        return;
+    }
+    auto http = network->CreateHttp(0);
+    http->SetHeader("X-Device-Id", device_id_);
+    if (!token_.empty()) {
+        http->SetHeader("Authorization", "Bearer " + token_);
+    }
+    if (auto opened = http->Open("GET", url); !opened) {
+        ESP_LOGE(TAG, "WAV open failed: %s", url.c_str());
+        return;
+    }
+    auto status = http->GetStatusCode();
+    if (!status) {
+        http->Close();
+        return;
+    }
+    std::string body = http->ReadAll();
+    http->Close();
+    if (*status != 200) {
+        ESP_LOGE(TAG, "WAV download failed: %d", *status);
+        return;
+    }
+    std::vector<uint8_t> bytes;
+    bytes.resize(body.size());
+    std::memcpy(bytes.data(), body.data(), body.size());
+    PlayWavBytes(bytes);
+}
+
+void LtvoxProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
+    if (bytes.size() < 44 || std::memcmp(bytes.data(), "RIFF", 4) != 0 ||
+        std::memcmp(bytes.data() + 8, "WAVE", 4) != 0) {
+        ESP_LOGE(TAG, "TTS is not RIFF/WAVE");
+        return;
+    }
+    uint16_t channels = 1;
+    uint32_t rate = 16000;
+    size_t data_off = 0;
+    size_t data_len = 0;
+    size_t off = 12;
+    while (off + 8 <= bytes.size()) {
+        uint32_t len = (uint32_t)bytes[off + 4] | ((uint32_t)bytes[off + 5] << 8) |
+                       ((uint32_t)bytes[off + 6] << 16) | ((uint32_t)bytes[off + 7] << 24);
+        if (std::memcmp(bytes.data() + off, "fmt ", 4) == 0 && len >= 16) {
+            channels = (uint16_t)bytes[off + 10] | ((uint16_t)bytes[off + 11] << 8);
+            rate = (uint32_t)bytes[off + 12] | ((uint32_t)bytes[off + 13] << 8) |
+                   ((uint32_t)bytes[off + 14] << 16) | ((uint32_t)bytes[off + 15] << 24);
+        } else if (std::memcmp(bytes.data() + off, "data", 4) == 0) {
+            data_off = off + 8;
+            data_len = len;
+            if (data_off + data_len > bytes.size()) {
+                data_len = bytes.size() - data_off;
+            }
+            break;
+        }
+        off += 8 + ((len + 1) & ~1u);
+    }
+    if (!data_off || !data_len || !rate || !channels) {
+        return;
+    }
+    const size_t frames = data_len / (2u * channels);
+    const uint32_t out_rate = 24000;
+    const size_t out_frames = (frames * out_rate + rate - 1) / rate;
+    std::vector<int16_t> pcm;
+    pcm.resize(out_frames);
+    for (size_t i = 0; i < out_frames; ++i) {
+        const uint32_t src = (uint32_t)((uint64_t)i * rate / out_rate);
+        if (src >= frames) {
+            pcm[i] = 0;
+            continue;
+        }
+        const size_t p = data_off + src * 2u * channels;
+        pcm[i] = (int16_t)((uint16_t)bytes[p] | ((uint16_t)bytes[p + 1] << 8));
+    }
+    if (!pcm_playback_callback_) {
+        return;
+    }
+    const size_t chunk = 480;
+    for (size_t i = 0; i < pcm.size(); i += chunk) {
+        const size_t n = (i + chunk <= pcm.size()) ? chunk : (pcm.size() - i);
+        std::vector<int16_t> part;
+        part.resize(n);
+        for (size_t j = 0; j < n; ++j) {
+            part[j] = pcm[i + j];
+        }
+        pcm_playback_callback_(std::move(part));
+    }
+}

@@ -1,0 +1,38 @@
+#ifndef LTVOX_PROTOCOL_H
+#define LTVOX_PROTOCOL_H
+
+#include "protocol.h"
+
+class LtvoxProtocol : public Protocol {
+public:
+    LtvoxProtocol();
+    ~LtvoxProtocol() = default;
+
+    bool Start() override;
+    bool OpenAudioChannel() override;
+    void CloseAudioChannel(bool send_goodbye = true) override;
+    bool IsAudioChannelOpened() const override { return channel_open_; }
+    bool UusesRawPcmUplink() const override { return true; }
+    void SetPcmPlaybackCallback(std::function<void(std::vector<int16_t>&&)> cb) override {
+        pcm_playback_callback_ = cb;
+    }
+    bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
+
+protected:
+    bool SendText(const std::string& text) override;
+
+private:
+    bool UploadVoice();
+    void PlayWavUrl(const std::string& url);
+    void PlayWavBytes(const std::vector<uint8_t>& bytes);
+
+    std::string server_url_;
+    std::string device_id_;
+    std::string token_;
+    bool channel_open_ = false;
+    bool capturing_ = false;
+    std::vector<int16_t> pcm_;
+    std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
+};
+
+#endif  // LTVOX_PROTOCOL_H

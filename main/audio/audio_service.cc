@@ -486,6 +486,23 @@ void AudioService::OpusCodecTask() {
             packet->sample_rate = 16000;
             packet->timestamp = task.timestamp;
 
+            if (raw_pcm_uplink_ && !task.pcm.empty()) {
+                packet->pcm = std::move(task.pcm);
+                if (task.type == kAudioTaskTypeEncodeToSendQueue) {
+                    {
+                        std::lock_guard<std::mutex> lock2(audio_queue_mutex_);
+                        if (audio_send_queue_.size() >= MAX_SEND_PACKETS_IN_QUEUE) {
+                            audio_send_queue_.pop_front();
+                        }
+                        audio_send_queue_.push_back(std::move(packet));
+                    }
+                    if (callbacks_.on_send_queue_available) {
+                        callbacks_.on_send_queue_available();
+                    }
+                }
+                continue;
+            }
+
             if (opus_encoder_ != nullptr && task.pcm.size() == encoder_frame_size_) {
                 packet->payload.resize(encoder_outbuf_size_);
                 esp_audio_enc_in_frame_t in = {
