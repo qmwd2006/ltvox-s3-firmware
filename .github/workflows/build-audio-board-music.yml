@@ -2,6 +2,8 @@ name: Build audio board music firmware
 
 # 手动触发：仓库页面 Actions -> Build audio board music firmware -> Run workflow
 on:
+  push:
+    branches: [xiaozhi-adapt]
   workflow_dispatch:
 
 permissions:
