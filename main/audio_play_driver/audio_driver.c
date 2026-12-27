@@ -41,6 +41,10 @@ static char s_stream_url[512];
 static uint32_t s_stream_total;
 static uint32_t s_stream_read;
 static uint8_t s_stream_retries;
+#define STREAM_RING_SIZE 4096
+static uint8_t s_stream_ring[STREAM_RING_SIZE];
+static size_t s_ring_pos;
+static size_t s_ring_len;
 static uint32_t s_out_calls;
 static uint32_t s_in_calls;
 static uint32_t s_event_calls;
@@ -159,45 +163,67 @@ static int in_data_callback(uint8_t *data, int data_size, void *ctx)
 {
     int ret;
     if (s_stream_client) {
-        ret = esp_http_client_read(s_stream_client, (char *)data, data_size);
         s_in_calls++;
+        if (s_ring_pos == s_ring_len) {
+            s_ring_pos = 0;
+            s_ring_len = 0;
+        } else if (s_ring_pos > 0 && (s_ring_len - s_ring_pos) < (size_t)data_size) {
+            size_t keep = s_ring_len - s_ring_pos;
+            for (size_t i = 0; i < keep; i++) s_stream_ring[i] = s_stream_ring[s_ring_pos + i];
+            s_ring_pos = 0;
+            s_ring_len = keep;
+        }
+
+        bool eof = false;
+        while ((int)(s_ring_len - s_ring_pos) < data_size && s_ring_len < (size_t)STREAM_RING_SIZE) {
+            int want = (int)((size_t)STREAM_RING_SIZE - s_ring_len);
+            ret = esp_http_client_read(s_stream_client, (char *)(s_stream_ring + s_ring_len), want);
+            if (ret > 0) {
+                s_ring_len += (size_t)ret;
+                s_stream_read += (uint32_t)ret;
+                s_stream_retries = 0;
+                continue;
+            }
+            if (ret == 0 && (s_stream_total == 0 || s_stream_read >= s_stream_total)) {
+                eof = true;
+                break;
+            }
+            if (s_stream_retries >= 3) {
+                ESP_LOGE(TAG, "stream read retry exhausted: read=%u/%u ret=%d",
+                         (unsigned)s_stream_read, (unsigned)s_stream_total, ret);
+                break;
+            }
+            s_stream_retries++;
+            ESP_LOGW(TAG, "stream read failed at %u/%u; reconnecting", s_stream_read, s_stream_total);
+            close_stream();
+            esp_http_client_handle_t client = NULL;
+            int content_len = 0, status = 0;
+            if (open_stream_client(s_stream_url, s_stream_read, &client, &content_len, &status) != ESP_OK) {
+                ESP_LOGE(TAG, "stream reconnect failed HTTP %d", status);
+                break;
+            }
+            s_stream_client = client;
+        }
+
+        size_t avail = s_ring_len - s_ring_pos;
+        size_t n = (size_t)data_size < avail ? (size_t)data_size : avail;
+        if (n > 0) {
+            memcpy(data, s_stream_ring + s_ring_pos, n);
+            s_ring_pos += n;
+        }
         if (s_in_calls <= 5 || (s_in_calls % 200) == 1) {
-            ESP_LOGI(TAG, "in#%u request=%d got=%d total=%u/%u",
-                     (unsigned)s_in_calls, data_size, ret,
-                     (unsigned)s_stream_read, (unsigned)s_stream_total);
+            ESP_LOGI(TAG, "in#%u request=%d serve=%u buffered=%u total=%u/%u eof=%d",
+                     (unsigned)s_in_calls, data_size, (unsigned)n,
+                     (unsigned)(s_ring_len - s_ring_pos),
+                     (unsigned)s_stream_read, (unsigned)s_stream_total, eof ? 1 : 0);
         }
-        if (ret > 0) {
-            s_stream_read += (uint32_t)ret;
-            s_stream_retries = 0;
-            return ret;
-        }
-        if (ret == 0 && (s_stream_total == 0 || s_stream_read >= s_stream_total)) {
+        if (n > 0) return (int)n;
+        if (eof) {
             ESP_LOGI(TAG, "stream EOF: read=%u total=%u",
                      (unsigned)s_stream_read, (unsigned)s_stream_total);
             return 0;
         }
-        if (s_stream_retries >= 3) {
-            ESP_LOGE(TAG, "stream read retry exhausted: read=%u/%u ret=%d",
-                     (unsigned)s_stream_read, (unsigned)s_stream_total, ret);
-            return ret < 0 ? ret : 0;
-        }
-        s_stream_retries++;
-        ESP_LOGW(TAG, "stream read failed at %u/%u; reconnecting", s_stream_read, s_stream_total);
-        close_stream();
-        esp_http_client_handle_t client = NULL;
-        int content_len = 0, status = 0;
-        if (open_stream_client(s_stream_url, s_stream_read, &client, &content_len, &status) != ESP_OK) {
-            ESP_LOGE(TAG, "stream reconnect failed HTTP %d", status);
-            return ret < 0 ? ret : 0;
-        }
-        s_stream_client = client;
-        ret = esp_http_client_read(s_stream_client, (char *)data, data_size);
-        ESP_LOGD(TAG, "%s-%d,reconnect size:%d", __func__, __LINE__, ret);
-        if (ret > 0) {
-            s_stream_read += (uint32_t)ret;
-            return ret;
-        }
-        return ret;
+        return -1;
     }
     ret = fread(data, 1, data_size, ctx);
     ESP_LOGD(TAG, "%s-%d,rd size:%d", __func__, __LINE__, ret);
@@ -355,6 +381,8 @@ esp_gmf_err_t Audio_Play_Stream(const char *path)
     s_stream_retries = 0;
     s_file_size = s_stream_total;
     s_stream_client = client;
+    s_ring_pos = 0;
+    s_ring_len = 0;
     s_music_active = true;
     s_out_calls = 0;
     s_in_calls = 0;
