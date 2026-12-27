@@ -1,4 +1,5 @@
 #include "audio_driver.h"
+#include "mp3_resampler.h"
 
 #include "tca9555_driver.h"
 #include "bsp_board.h"
@@ -40,7 +41,7 @@ static char s_stream_url[512];
 static uint32_t s_stream_total;
 static uint32_t s_stream_read;
 static uint8_t s_stream_retries;
-static uint32_t s_rs_phase;
+static mp3_resampler_t s_resampler;
 static uint32_t s_out_calls;
 static uint32_t s_in_calls;
 static uint32_t s_event_calls;
@@ -74,12 +75,8 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
         return 0;
     }
 
-    const uint32_t src_rate = 44100;
-    const uint32_t dst_rate = 16000;
-    const uint32_t step_q16 = (uint32_t)(((uint64_t)src_rate << 16) / dst_rate);
-    uint64_t pos_q16 = s_rs_phase;
-    const uint64_t end_q16 = (uint64_t)in_frames << 16;
-    size_t out_frames = 0;
+    const uint32_t src_rate = MP3_RESAMPLER_SRC_RATE;
+    const uint32_t dst_rate = MP3_RESAMPLER_DST_RATE;
     uint32_t peak = 0;
     for (size_t k = 0; k < in_frames; k++) {
         int32_t l = src[k * 2];
@@ -90,24 +87,8 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
         if (v > peak) peak = v;
     }
 
-    while (pos_q16 < end_q16 && out_frames < in_frames) {
-        size_t i = (size_t)(pos_q16 >> 16);
-        uint32_t frac = (uint32_t)(pos_q16 & 0xffffu);
-        int32_t l = src[i * 2];
-        int32_t r = src[i * 2 + 1];
-        if (i + 1 < in_frames) {
-            int32_t ln = src[(i + 1) * 2];
-            int32_t rn = src[(i + 1) * 2 + 1];
-            l += (int32_t)(((int64_t)(ln - l) * frac) >> 16);
-            r += (int32_t)(((int64_t)(rn - r) * frac) >> 16);
-        }
-        dst[out_frames * 2] = (int16_t)l;
-        dst[out_frames * 2 + 1] = (int16_t)r;
-        out_frames++;
-        pos_q16 += step_q16;
-    }
-
-    s_rs_phase = (uint32_t)(pos_q16 - end_q16);
+    size_t out_frames = mp3_resampler_process(&s_resampler, src, in_frames,
+                                              dst, in_frames);
     s_sample_rate = dst_rate;
     s_channels = 2;
     s_bits = 16;
@@ -117,7 +98,7 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
         ESP_LOGI(TAG,
                  "out#%u in=%d in_frames=%u out_frames=%u phase=%u rate=%u->%u peak=%u play_bytes=%d active=%d stream=%u/%u",
                  (unsigned)s_out_calls, data_size, (unsigned)in_frames,
-                 (unsigned)out_frames, (unsigned)s_rs_phase,
+                 (unsigned)out_frames, (unsigned)s_resampler.phase_q16,
                  (unsigned)src_rate, (unsigned)dst_rate, (unsigned)peak,
                  out_bytes, s_music_active ? 1 : 0,
                  (unsigned)s_stream_read, (unsigned)s_stream_total);
@@ -389,7 +370,7 @@ esp_gmf_err_t Audio_Play_Stream(const char *path)
     s_file_size = s_stream_total;
     s_stream_client = client;
     s_music_active = true;
-    s_rs_phase = 0;
+    mp3_resampler_reset(&s_resampler);
     s_out_calls = 0;
     s_in_calls = 0;
     s_event_calls = 0;

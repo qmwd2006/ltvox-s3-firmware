@@ -135,3 +135,18 @@ jobs:
             build-ble/partition_table/partition-table.bin
             build-ble/srmodels/srmodels.bin
             build-ble/flasher_args.json
+
+  tdd:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run host TDD tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcc -std=c11 -Wall -Wextra -I tests/support -I main/audio_play_driver \
+            tests/test_mp3_resampler.c main/audio_play_driver/mp3_resampler.c \
+            -o /tmp/test_mp3_resampler
+          /tmp/test_mp3_resampler
