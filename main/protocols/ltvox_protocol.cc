@@ -275,8 +275,9 @@ bool LtvoxProtocol::UploadVoice() {
                 } else {
                     app.ResumeMusic();
                 }
-            } else if (k == "stop") {
+            } else if (k == "stop" || k == "shutdown") {
                 app.StopMusic();
+                if (k == "shutdown") ESP_LOGI(TAG, "ltvox shutdown: music stopped");
             } else if (k == "next") {
                 app.NextMusic();
             } else if (k == "previous") {
