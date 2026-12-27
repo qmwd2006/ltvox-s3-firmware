@@ -747,7 +747,8 @@ void Application::InitializeProtocol() {
     protocol_ = std::make_unique<LtvoxProtocol>();
     audio_service_.SetRawPcmUplink(protocol_->UusesRawPcmUplink());
     protocol_->SetPcmPlaybackCallback([this](std::vector<int16_t>&& pcm) {
-        audio_service_.PushPcmToPlaybackQueue(std::move(pcm), false);
+        // Streamed TTS pushes fast; wait for queue space instead of dropping chunks.
+        audio_service_.PushPcmToPlaybackQueue(std::move(pcm), true);
     });
 
     protocol_->OnConnected([this]() { DismissAlert(); });
