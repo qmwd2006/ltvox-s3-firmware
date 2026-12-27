@@ -65,7 +65,9 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         return true;
     }
     const size_t n = packe->pcm.size();
-    if (pcm_.size() + n > 16000u * 20u) {
+    constexpr size_t kMaxUploadSamples = 16000u;
+    const size_t room = pcm_.size() < kMaxUploadSamples ? kMaxUploadSamples - pcm_.size() : 0;
+    if (room == 0) {
         return true;
     }
     int32_t peak = 0;
@@ -73,7 +75,7 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         const int32_t v = packe->pcm[i];
         const int32_t a = v < 0 ? -v : v;
         if (a > peak) peak = a;
-        pcm_.push_back(packe->pcm[i]);
+        if (i < room) pcm_.push_back(packe->pcm[i]);
     }
     if (peak > 300) {
         vad_started_ = true;
@@ -82,7 +84,7 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         silence_samples_ += n;
     }
     const bool vad_silence_done = vad_started_ && silence_samples_ >= 16000u / 2u;
-    const bool max_len = pcm_.size() >= 16000u * 4u;
+    const bool max_len = pcm_.size() >= kMaxUploadSamples;
     if (vad_silence_done || max_len) {
         capturing_ = false;
         ESP_LOGI(TAG, "VAD end: upload pcm samples=%u peak=%d",
@@ -122,8 +124,14 @@ bool LtvoxProtocol::UploadVoice() {
         pcm_.clear();
         return false;
     }
+    // Move the capture buffer out and free it before building the WAV string:
+    // only ~100KB SRAM is free, so keeping pcm + wav + string simultaneously OOMs.
+    std::vector<int16_t> pcm = std::move(pcm_);
+    pcm_.clear();
+    size_t samples = pcm.size();
+    if (samples > 16000u) samples = 16000u;
     std::vector<uint8_t> wav;
-    const size_t data_len = pcm_.size() * 2u;
+    const size_t data_len = samples * 2u;
     wav.resize(44u + data_len);
     auto w16 = [&wav](size_t off, uint16_t v) {
         wav[off] = (uint8_t)(v & 0xffu);
@@ -147,12 +155,15 @@ bool LtvoxProtocol::UploadVoice() {
     w16(34, 16);
     std::memcpy(wav.data() + 36, "data", 4);
     w32(40, data_len);
-    for (size_t i = 0; i < pcm_.size(); ++i) {
-        const uint16_t v = (uint16_t)pcm_[i];
+    for (size_t i = 0; i < samples; ++i) {
+        const uint16_t v = (uint16_t)pcm[i];
         wav[44 + i * 2] = (uint8_t)(v & 0xffu);
         wav[45 + i * 2] = (uint8_t)((v >> 8) & 0xffu);
     }
-    pcm_.clear();
+    {
+        std::vector<int16_t> empty;
+        pcm.swap(empty);
+    }
 
     auto network = Board::GetInstance().GetNetwork();
     if (!network) {
