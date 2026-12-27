@@ -663,7 +663,15 @@ void MusicPlayer::WorkerTask() {
                                 }
                                 playback_drained_ = false;
                             }
-                            if (!audio_service_.PushPcmToPlaybackQueue(std::move(frame), true)) {
+                            uint32_t pos_ms = 0;
+                            {
+                                std::lock_guard<std::mutex> lock(mutex_);
+                                pos_ms = static_cast<uint32_t>(
+                                    played_samples_ * 1000 /
+                                    (effective_rate > 0 ? effective_rate : 24000));
+                            }
+                            if (!audio_service_.PushPcmToPlaybackQueue(
+                                    std::move(frame), true, playback_id, pos_ms)) {
                                 return;
                             }
                             {

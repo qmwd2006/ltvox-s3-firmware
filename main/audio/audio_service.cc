@@ -657,7 +657,8 @@ bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> pa
     return true;
 }
 
-bool AudioService::PushPcmToPlaybackQueue(std::vector<int16_t>&& pcm, bool wait) {
+bool AudioService::PushPcmToPlaybackQueue(std::vector<int16_t>&& pcm, bool wait,
+                                         uint32_t playback_id, uint32_t media_position_ms) {
     if (pcm.empty()) {
         return false;
     }
@@ -680,6 +681,8 @@ bool AudioService::PushPcmToPlaybackQueue(std::vector<int16_t>&& pcm, bool wait)
     AudioTask task;
     task.type = kAudioTaskTypeDecodeToPlaybackQueue;
     task.pcm = std::move(pcm);
+    task.playback_id = playback_id;
+    task.media_position_ms = media_position_ms;
     playback_drained_notified_ = false;
     audio_playback_queue_.push_back(std::move(task));
     audio_queue_cv_.notify_all();
