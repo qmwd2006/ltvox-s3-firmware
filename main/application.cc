@@ -1309,8 +1309,10 @@ void Application::HandleStateChangedEvent() {
         if (!pending_music_url_.empty()) {
             TryStartPendingMusic();
         } else if (r.music_action == "resume" || r.music_action == "play") {
-            // 防串音/啸叫：TTS 音频还没放干净就先不起播（音乐与 TTS 叠加会削波、被麦克风收成声反馈）
-            if (!audio_service_.IsPlaybackIdle() && !music_player_.IsBusy()) {
+            if (skip_old_music_resume_) {
+                skip_old_music_resume_ = false;
+                ESP_LOGI(TAG, "Skip old music resume for new queue request");
+            } else if (!audio_service_.IsPlaybackIdle() && !music_player_.IsBusy()) {
                 pending_music_url_ = r.url;
                 ArmPendingMusicRetry();
                 ESP_LOGI(TAG, "Playback busy, defer music start until idle audio drains");
@@ -1784,7 +1786,9 @@ bool Application::SetMusicQueue(const std::string& newline_separated,
         return false;
     }
     const int wanted = start_index;
+    skip_old_music_resume_ = true;
     Schedule([this, urls = std::move(urls), url_titles = std::move(url_titles), wanted]() mutable {
+        skip_old_music_resume_ = false;
         bool was_busy = music_player_.IsBusy();
         // 整体替换列表（索引式，列表本身不被消费）。
         music_queue_ = std::move(urls);
@@ -1846,7 +1850,9 @@ bool Application::PlayMusicNow(std::string audio_url, std::string title) {
         ESP_LOGW(TAG, "Invalid music url: %s", audio_url.c_str());
         return false;
     }
+    skip_old_music_resume_ = true;
     Schedule([this, url = std::move(audio_url), title = std::move(title)]() mutable {
+        skip_old_music_resume_ = false;
         // 新语义：把该曲插到播放列表首部并立即播放，其余列表保留（播完继续）。
         // 若已在列表中出现，先移除旧位置避免重复（标题同序维护）。
         for (size_t i = 0; i < music_queue_.size();) {

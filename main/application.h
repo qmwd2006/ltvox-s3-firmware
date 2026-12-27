@@ -249,6 +249,7 @@ private:
     std::string pending_music_url_;
     // 防止 TryStartPendingMusic 在状态切换回调里递归触发。
     bool starting_pending_music_ = false;
+    bool skip_old_music_resume_ = false;
     // 用户显式暂停（self.music.pause）；此标记存在时不自动恢复。
     bool music_user_paused_ = false;
     // 用户显式停止：worker 退出回调不得据此续播/循环（stop 只停当前曲、保留列表）。
