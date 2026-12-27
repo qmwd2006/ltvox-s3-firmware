@@ -2034,6 +2034,7 @@ void Application::HandleMusicFinished(uint32_t playback_id, bool success) {
 void Application::SetMusicIdleCleanup() {
     auto& board = Board::GetInstance();
     board.GetDisplay()->SetChatMessage("assistant", "");
+    audio_service_.EnableWakeWordDetection(audio_service_.IsAfeWakeWord());
     if (GetDeviceState() == kDeviceStateIdle) {
         DowngradeToLowPower();
     }
@@ -2077,10 +2078,10 @@ bool Application::StartMusicNow(const std::string& url) {
     if (!started) {
         return false;
     }
-    // 播放音乐时必须保留唤醒词检测：否则没法用「你好小智」打断音乐
-    if (GetDeviceState() == kDeviceStateIdle) {
-        audio_service_.EnableWakeWordDetection(audio_service_.IsAfeWakeWord());
-    }
+    // Do not run wake-word detection during direct PCM music playback:
+    // the playback reference is not fed into AEC in this path, so music can
+    // self-trigger a false wake word and interrupt/restart playback.
+    audio_service_.EnableWakeWordDetection(false);
     ESP_LOGI(TAG, "Music playback started, id=%lu, index=%d, total=%u (wake word kept: %d)",
              static_cast<unsigned long>(playback_id), music_index_,
              static_cast<unsigned>(music_queue_.size()),

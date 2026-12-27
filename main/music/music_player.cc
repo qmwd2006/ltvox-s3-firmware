@@ -24,7 +24,7 @@
 namespace {
 constexpr int kHttpTimeoutMs = 10000;
 constexpr size_t kHttpReadBufferSize = 2048;
-constexpr size_t kPrefetchBytes = 1024 * 1024;
+constexpr size_t kPrefetchBytes = 192 * 1024;
 constexpr uint32_t kMusicTaskStackSize = 8192;
 constexpr UBaseType_t kMusicTaskPriority = 2;
 // 解码输出缓冲：MP3 单帧最大约 1152 samples * 2 声道 * 2 字节
