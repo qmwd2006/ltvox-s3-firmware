@@ -1,4 +1,5 @@
 #include "audio_io.h"
+#include "wav_format.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -62,33 +63,15 @@ esp_err_t audio_play_pcm16(const int16_t *samples, size_t count)
 
 esp_err_t audio_play_wav(const uint8_t *wav, size_t len)
 {
-    if (!wav || len < 44 || memcmp(wav, "RIFF", 4) != 0 || memcmp(wav + 8, "WAVE", 4) != 0) {
+    ltvox_wav_t wav_po = {0};
+    if (!wav || len < 44 || !ltvox_wav_parse(wav, len, &wav_po)) {
         return ESP_ERR_INVALID_ARG;
     }
-
-    uint16_t channels = 0;
-    uint16_t bits = 0;
-    uint32_t rate = 0;
-    size_t pos = 12;
-    const uint8_t *pcm = NULL;
-    size_t pcm_len = 0;
-
-    while (pos + 8 <= len) {
-        const uint8_t *chunk = wav + pos;
-        uint32_t chunk_len = le32(chunk + 4);
-        pos += 8;
-        if (pos + chunk_len > len) break;
-        if (memcmp(chunk, "fmt ", 4) == 0 && chunk_len >= 16) {
-            channels = le16(chunk + 10);
-            rate = le32(chunk + 12);
-            bits = le16(chunk + 22);
-        } else if (memcmp(chunk, "data", 4) == 0) {
-            pcm = chunk + 8;
-            pcm_len = chunk_len;
-            break;
-        }
-        pos += chunk_len + (chunk_len & 1);
-    }
+    uint16_t channels = wav_po.channels;
+    uint16_t bits = wav_po.bits;
+    uint32_t rate = wav_po.rate;
+    const uint8_t *pcm = wav_po.pcm;
+    size_t pcm_len = wav_po.pcm_len;
 
     if (!pcm || channels == 0 || bits != 16 || rate != 16000) {
         ESP_LOGE(TAG, "unsupported WAV: channels=%u rate=%lu bits=%u", channels, (unsigned long)rate, bits);

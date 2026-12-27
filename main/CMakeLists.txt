@@ -13,6 +13,10 @@ set(SOURCES
     "./net/token.c"
     "./net/captive.c"
     "./audio/audio_io.c"
+    "./audio/wav_format.c"
+    "./net/ota_codec.c"
+    "./net/portal_form.c"
+    "./rgb_led_driver/led_brightness.c"
 )
 
 set(INCLUDE_DIRS

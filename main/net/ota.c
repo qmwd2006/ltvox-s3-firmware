@@ -1,4 +1,5 @@
 #include "ota.h"
+#include "ota_codec.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -51,18 +52,6 @@ static esp_err_t ota_http_event(esp_http_client_event_t *evt)
         ctx->has_crc = true;
     }
     return ESP_OK;
-}
-
-static uint32_t crc32_update(uint32_t crc, const uint8_t *bytes, size_t len)
-{
-    for (size_t i = 0; i < len; i++) {
-        crc ^= bytes[i];
-        for (int bit = 0; bit < 8; bit++) {
-            if (crc & 1) crc = (crc >> 1) ^ 0xedb88320;
-            else crc >>= 1;
-        }
-    }
-    return crc;
 }
 
 static void build_url(char *out, size_t out_len, const char *path)
@@ -165,7 +154,7 @@ static void ota_task(void *arg)
             esp_http_client_cleanup(client);
             goto done;
         }
-        crc = crc32_update(crc, buf, (size_t)got);
+        crc = ltvox_crc32_update(crc, buf, (size_t)got);
         err = esp_ota_write(ota, buf, (size_t)got);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_write: %s", esp_err_to_name(err));

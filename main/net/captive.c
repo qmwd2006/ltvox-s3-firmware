@@ -1,4 +1,5 @@
 #include "captive.h"
+#include "portal_form.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -44,52 +45,6 @@ static esp_err_t portal_root_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-static bool is_hex(uint8_t c)
-{
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-}
-
-static void url_decode(const char *src, char *dst, size_t dst_len)
-{
-    size_t j = 0;
-    for (size_t i = 0; src[i] && j + 1 < dst_len; i++) {
-        if (src[i] == '+') {
-            dst[j++] = ' ';
-        } else if (src[i] == '%' && is_hex((uint8_t)src[i + 1]) && is_hex((uint8_t)src[i + 2])) {
-            uint8_t hi = (uint8_t)src[i + 1];
-            uint8_t lo = (uint8_t)src[i + 2];
-            hi = (hi <= '9') ? (hi - '0') : ((hi <= 'F') ? (hi - 'A' + 10) : (hi - 'a' + 10));
-            lo = (lo <= '9') ? (lo - '0') : ((lo <= 'F') ? (lo - 'A' + 10) : (lo - 'a' + 10));
-            dst[j++] = (char)((hi << 4) | lo);
-            i += 2;
-        } else {
-            dst[j++] = src[i];
-        }
-    }
-    dst[j] = '\0';
-}
-
-static bool form_value(const char *body, const char *name, char *out, size_t out_len)
-{
-    size_t name_len = strlen(name);
-    const char *p = body;
-    while (*p) {
-        if ((p == body || p[-1] == '&') &&
-            strncmp(p, name, name_len) == 0 && p[name_len] == '=') {
-            p += name_len + 1;
-            size_t i = 0;
-            while (*p && *p != '&' && i + 1 < out_len) {
-                out[i++] = *p++;
-            }
-            out[i] = '\0';
-            url_decode(out, out, out_len);
-            return true;
-        }
-        p++;
-    }
-    return false;
-}
-
 static esp_err_t portal_save_handler(httpd_req_t *req)
 {
     char body[1024];
@@ -107,16 +62,16 @@ static esp_err_t portal_save_handler(httpd_req_t *req)
     char password[65] = {0};
     char token[160] = {0};
     char pop[33] = {0};
-    if (!form_value(body, "ssid", ssid, sizeof(ssid)) ||
-        !form_value(body, "pop", pop, sizeof(pop)) ||
+    if (!ltvox_form_value(body, "ssid", ssid, sizeof(ssid)) ||
+        !ltvox_form_value(body, "pop", pop, sizeof(pop)) ||
         strcmp(pop, CONFIG_LTVOX_PROV_POP) != 0) {
         httpd_resp_set_status(req, "403 Forbidden");
         httpd_resp_set_type(req, "text/html; charset=utf-8");
         httpd_resp_sendstr(req, portal_error_html);
         return ESP_OK;
     }
-    form_value(body, "password", password, sizeof(password));
-    form_value(body, "token", token, sizeof(token));
+    ltvox_form_value(body, "password", password, sizeof(password));
+    ltvox_form_value(body, "token", token, sizeof(token));
 
     if (token[0] != '\0' && ltvox_token_save(token) != ESP_OK) {
         httpd_resp_set_status(req, "400 Bad Request");

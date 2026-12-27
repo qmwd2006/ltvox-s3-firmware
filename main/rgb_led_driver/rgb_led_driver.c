@@ -1,4 +1,5 @@
 #include "rgb_led_driver.h"
+#include "led_brightness.h"
 
 #include <stdio.h>
 #include "esp_log.h"
@@ -75,9 +76,9 @@ led_strip_handle_t configure_led(void)
 void _set_single_led_color(RGB_example_color_t color ,uint32_t led_index)
 {
     rgb_color_t current_color = color_rgb_map[color];
-    current_color.r = (uint8_t)((uint16_t)current_color.r * LED_BRIGHTNESS_PERCENT / 100);
-    current_color.g = (uint8_t)((uint16_t)current_color.g * LED_BRIGHTNESS_PERCENT / 100);
-    current_color.b = (uint8_t)((uint16_t)current_color.b * LED_BRIGHTNESS_PERCENT / 100);
+    current_color.r = ltvox_led_scale(current_color.r, LED_BRIGHTNESS_PERCENT);
+    current_color.g = ltvox_led_scale(current_color.g, LED_BRIGHTNESS_PERCENT);
+    current_color.b = ltvox_led_scale(current_color.b, LED_BRIGHTNESS_PERCENT);
 
     /*
     
