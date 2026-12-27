@@ -11,6 +11,16 @@
 
 #define TAG "LtvoxProtocol"
 
+#if !defined(CONFIG_LTVOX_MEDIA_URL)
+#define CONFIG_LTVOX_MEDIA_URL "http://music-player.cleanssh.com"
+#endif
+static std::string ltvox_media_url(const std::string& raw) {
+    if (!raw.empty() && raw[0] == '/') {
+        return std::string(CONFIG_LTVOX_MEDIA_URL) + raw;
+    }
+    return raw;
+}
+
 #if !defined(CONFIG_LTVOX_SERVER_URL)
 #define CONFIG_LTVOX_SERVER_URL "https://music-player.cleanssh.com"
 #endif
@@ -223,10 +233,7 @@ bool LtvoxProtocol::UploadVoice() {
                 auto cmd_url = cJSON_GetObjectItem(command, "url");
                 auto track = cJSON_GetObjectItem(command, "track_id");
                 if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
-                    std::string url(cmd_url->valuestring);
-                    if (url[0] == '/') {
-                        url = server_url_ + url;
-                    }
+                    std::string url(ltvox_media_url(std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) {
                         title = std::string(track->valuestring);
@@ -240,8 +247,7 @@ bool LtvoxProtocol::UploadVoice() {
                 auto cmd_url = cJSON_GetObjectItem(command, "url");
                 auto track = cJSON_GetObjectItem(command, "track_id");
                 if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
-                    std::string url(cmd_url->valuestring);
-                    if (url[0] == '/') url = server_url_ + url;
+                    std::string url(ltvox_media_url(std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) title = std::string(track->valuestring);
                     app.PlayMusicNow(std::move(url), std::move(title));
@@ -274,8 +280,7 @@ bool LtvoxProtocol::UploadVoice() {
 
 void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
     ESP_LOGI(TAG, "PlayWavUrl buffer: %s", raw_url.c_str());
-    std::string url = raw_url;
-    if (url.length() > 0 && url[0] == '/') url = server_url_ + url;
+    std::string url = ltvox_media_url(raw_url);
     auto network = Board::GetInstance().GetNetwork();
     if (!network) return;
     auto http = network->CreateHttp(0);
