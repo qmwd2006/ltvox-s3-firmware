@@ -237,7 +237,18 @@ bool LtvoxProtocol::UploadVoice() {
             } else if (k == "pause") {
                 app.PauseMusic();
             } else if (k == "resume") {
-                app.ResumeMusic();
+                auto cmd_url = cJSON_GetObjectItem(command, "url");
+                auto track = cJSON_GetObjectItem(command, "track_id");
+                if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
+                    std::string url(cmd_url->valuestring);
+                    if (url[0] == '/') url = server_url_ + url;
+                    std::string title;
+                    if (track && cJSON_IsString(track)) title = std::string(track->valuestring);
+                    app.PlayMusicNow(std::move(url), std::move(title));
+                    music_started = true;
+                } else {
+                    app.ResumeMusic();
+                }
             } else if (k == "stop") {
                 app.StopMusic();
             } else if (k == "next") {
