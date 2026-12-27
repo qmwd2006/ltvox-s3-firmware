@@ -83,7 +83,7 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
     s_channels = 2;
     s_bits = 16;
     s_out_calls++;
-    if (s_out_calls <= 5 || (s_out_calls % 20) == 1) {
+    if (s_out_calls <= 5 || (s_out_calls % 100) == 1) {
         ESP_LOGI(TAG,
                  "out#%u in=%d frames=%u rate=16000 peak=%u play_bytes=%d active=%d stream=%u/%u",
                  (unsigned)s_out_calls, data_size, (unsigned)frames,
@@ -161,7 +161,7 @@ static int in_data_callback(uint8_t *data, int data_size, void *ctx)
     if (s_stream_client) {
         ret = esp_http_client_read(s_stream_client, (char *)data, data_size);
         s_in_calls++;
-        if (s_in_calls <= 5 || (s_in_calls % 50) == 1) {
+        if (s_in_calls <= 5 || (s_in_calls % 200) == 1) {
             ESP_LOGI(TAG, "in#%u request=%d got=%d total=%u/%u",
                      (unsigned)s_in_calls, data_size, ret,
                      (unsigned)s_stream_read, (unsigned)s_stream_total);
@@ -249,6 +249,8 @@ static void pipeline_init(void)
         .in.user_ctx = NULL,
         .out.cb = out_data_callback,
         .out.user_ctx = NULL,
+        .task_prio = 12,
+        .task_core = 0,
     };
 
     esp_gmf_err_t err = esp_audio_simple_player_new(&cfg, &handle);
