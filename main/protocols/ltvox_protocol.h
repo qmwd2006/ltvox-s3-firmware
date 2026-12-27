@@ -17,6 +17,7 @@ public:
         pcm_playback_callback_ = cb;
     }
     void OnPlaybackProgress(uint32_t playback_id, uint32_t position_ms) override;
+    void OnVadStateChange(bool speaking) override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
 
 protected:
@@ -32,6 +33,8 @@ private:
     std::string token_;
     bool channel_open_ = false;
     bool capturing_ = false;
+    bool vad_started_ = false;
+    size_t silence_samples_ = 0;
     std::vector<int16_t> pcm_;
     std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
     uint32_t last_progress_seconds_ = 0;

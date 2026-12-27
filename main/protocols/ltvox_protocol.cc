@@ -61,13 +61,33 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     if (!packe) {
         return false;
     }
-    if (capturing_ && !packe->pcm.empty()) {
-        if (pcm_.size() + packe->pcm.size() > 16000u * 20u) {
-            return true;
-        }
-        for (size_t i = 0; i < packe->pcm.size(); ++i) {
-            pcm_.push_back(packe->pcm[i]);
-        }
+    if (!capturing_ || packe->pcm.empty()) {
+        return true;
+    }
+    const size_t n = packe->pcm.size();
+    if (pcm_.size() + n > 16000u * 20u) {
+        return true;
+    }
+    int32_t peak = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t v = packe->pcm[i];
+        const int32_t a = v < 0 ? -v : v;
+        if (a > peak) peak = a;
+        pcm_.push_back(packe->pcm[i]);
+    }
+    if (peak > 300) {
+        vad_started_ = true;
+        silence_samples_ = 0;
+    } else if (vad_started_) {
+        silence_samples_ += n;
+    }
+    const bool vad_silence_done = vad_started_ && silence_samples_ >= 16000u / 2u;
+    const bool max_len = pcm_.size() >= 16000u * 4u;
+    if (vad_silence_done || max_len) {
+        capturing_ = false;
+        ESP_LOGI(TAG, "VAD end: upload pcm samples=%u peak=%d",
+                 static_cast<unsigned>(pcm_.size()), static_cast<int>(peak));
+        UploadVoice();
     }
     return true;
 }
@@ -79,6 +99,8 @@ bool LtvoxProtocol::SendText(const std::string& text) {
             text.find("\"state\":\"detect\"") != std::string::npos) {
             capturing_ = true;
             pcm_.clear();
+            vad_started_ = false;
+            silence_samples_ = 0;
             OpenAudioChannel();
         } else if (text.find("\"state\":\"stop\"") != std::string::npos ||
                    text.find("\"type\":\"abort\"") != std::string::npos) {
@@ -349,4 +371,20 @@ void LtvoxProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position_m
             http->Close();
         }
     });
+}
+
+void LtvoxProtocol::OnVadStateChange(bool speaking) {
+    if (!capturing_) {
+        return;
+    }
+    if (speaking) {
+        vad_started_ = true;
+        silence_samples_ = 0;
+        ESP_LOGI(TAG, "VAD speaking start");
+    } else if (pcm_.size() > 16000u / 10u) {
+        capturing_ = false;
+        ESP_LOGI(TAG, "VAD speaking end: upload pcm samples=%u",
+                 static_cast<unsigned>(pcm_.size()));
+        UploadVoice();
+    }
 }
