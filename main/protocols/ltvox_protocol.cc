@@ -63,6 +63,7 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     for (size_t i = 0; i < packe->pcm.size(); ++i) {
         pcm_.push_back(packe->pcm[i]);
     }
+    if (vad_started_) speech_samples_ += packe->pcm.size();
     constexpr size_t kMaxUploadSamples = 16000u;
     if (!vad_started_ && pcm_.size() > kMaxUploadSamples) {
         const size_t drop = pcm_.size() - kMaxUploadSamples / 2u;
@@ -84,12 +85,14 @@ bool LtvoxProtocol::SendText(const std::string& text) {
             capturing_ = true;
             pcm_.clear();
             vad_started_ = false;
+            speech_samples_ = 0;
             silence_samples_ = 0;
             OpenAudioChannel();
         } else if (text.find("\"state\":\"stop\"") != std::string::npos ||
                    text.find("\"type\":\"abort\"") != std::string::npos) {
             capturing_ = false;
             vad_started_ = false;
+            speech_samples_ = 0;
             if (!pcm_.empty()) {
                 UploadVoice();
             }
@@ -461,7 +464,7 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
         return;
     }
     if (speaking) {
-        if (!vad_started_ && pcm_.size() > 4000u) {
+        if (!vad_started_ && speech_samples_ == 0 && pcm_.size() > 4000u) {
             const size_t drop = pcm_.size() - 4000u;
             pcm_.erase(pcm_.begin(), pcm_.begin() + drop);
         }
@@ -469,14 +472,14 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
         ESP_LOGI(TAG, "VAD speaking start");
     } else if (vad_started_) {
         vad_started_ = false;
-        if (pcm_.size() > 16000u / 10u) {
-            ESP_LOGI(TAG, "VAD speaking end: stop listening pcm samples=%u",
+        if (speech_samples_ >= 9600u && pcm_.size() > 16000u / 10u) {
+            ESP_LOGI(TAG, "VAD speaking end: stop listening spech=%u pcm=%u",
+                     static_cast<unsigned>(speech_samples_),
                      static_cast<unsigned>(pcm_.size()));
-            // Auto-stop listening; main loop calls protocol_->SendText(stop)
-            // which performs UploadVoice on the main task stack.
             Application::GetInstance().StopListening();
         } else {
-            pcm_.clear();
+            ESP_LOGI(TAG, "VAD short ignore spech=%u",
+                     static_cast<unsigned>(speech_samples_));
         }
     }
 }

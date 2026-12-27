@@ -34,6 +34,7 @@ private:
     bool channel_open_ = false;
     bool capturing_ = false;
     bool vad_started_ = false;
+    size_t speech_samples_ = 0;
     size_t silence_samples_ = 0;
     std::vector<int16_t> pcm_;
     std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
