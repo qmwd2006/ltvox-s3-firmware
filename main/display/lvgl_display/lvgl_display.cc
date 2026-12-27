@@ -227,7 +227,11 @@ void LvglDisplay::UpdateStatusBar(bool update_all) {
                 SetStatus(time_str);
             }
         } else {
-            ESP_LOGW(TAG, "System time not set (tm_year=%d)", tm_now->tm_year);
+            // RTC is not network-synced in ltvox mode; show placeholder once per update.
+            if (update_all && last_displayed_clock_min_ != -2) {
+                last_displayed_clock_min_ = -2;
+                SetStatus("--:--");
+            }
         }
     } else {
         // Reset so the clock re-appears immediately when idle resumes.

@@ -6,6 +6,7 @@
 #include <http.h>
 #include <cJSON.h>
 #include <esp_log.h>
+#include <esp_heap_caps.h>
 #include <cstring>
 
 #define TAG "LtvoxProtocol"
@@ -260,7 +261,7 @@ bool LtvoxProtocol::UploadVoice() {
 }
 
 void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
-    ESP_LOGI(TAG, "PlayWavUrl stream: %s", raw_url.c_str());
+    ESP_LOGI(TAG, "PlayWavUrl buffer: %s", raw_url.c_str());
     std::string url = raw_url;
     if (url.length() > 0 && url[0] == '/') url = server_url_ + url;
     auto network = Board::GetInstance().GetNetwork();
@@ -279,84 +280,84 @@ void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
         http->Close();
         return;
     }
-    char hdr[512];
-    size_t hdr_len = 0;
-    while (hdr_len < 44) {
-        auto r = http->Read(hdr + hdr_len, 44 - hdr_len);
-        if (!r || *r == 0) break;
-        hdr_len += *r;
-    }
-    if (hdr_len < 44 || std::memcmp(hdr, "RIFF", 4) != 0 ||
-        std::memcmp(hdr + 8, "WAVE", 4) != 0) {
-        ESP_LOGE(TAG, "TTS is not RIFF/WAVE");
+    int body_len = static_cast<int>(http->GetBodyLength());
+    if (body_len < 44) {
+        ESP_LOGE(TAG, "WAV bad content length %d", body_len);
         http->Close();
+        return;
+    }
+    const int kMaxTtsBytes = 320 * 1024;
+    if (body_len > kMaxTtsBytes) body_len = kMaxTtsBytes;
+    uint8_t* wav = static_cast<uint8_t*>(
+        heap_caps_malloc(static_cast<size_t>(body_len), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!wav) {
+        ESP_LOGE(TAG, "TTS PSRAM alloc failed %d", body_len);
+        http->Close();
+        return;
+    }
+    int got = 0;
+    while (got < body_len) {
+        auto r = http->Read(reinterpret_cast<char*>(wav) + got, body_len - got);
+        if (!r) {
+            ESP_LOGE(TAG, "TTS read failed at %d", got);
+            break;
+        }
+        if (*r == 0) break;
+        got += *r;
+    }
+    http->Close();
+    if (got < 44 || std::memcmp(wav, "RIFF", 4) != 0 ||
+        std::memcmp(wav + 8, "WAVE", 4) != 0) {
+        ESP_LOGE(TAG, "TTS is not RIFF/WAVE (%d)", got);
+        heap_caps_free(wav);
         return;
     }
     uint16_t channels = 1;
     uint32_t rate = 16000;
     size_t data_off = 0;
     size_t off = 12;
-    while (off + 8 <= hdr_len) {
-        uint32_t len = (uint32_t)(uint8_t)hdr[off+4] | ((uint32_t)(uint8_t)hdr[off+5]<<8) |
-                       ((uint32_t)(uint8_t)hdr[off+6]<<16) | ((uint32_t)(uint8_t)hdr[off+7]<<24);
-        if (std::memcmp(hdr + off, "fmt ", 4) == 0 && len >= 16) {
-            channels = (uint16_t)(uint8_t)hdr[off+10] | ((uint16_t)(uint8_t)hdr[off+11]<<8);
-            rate = (uint32_t)(uint8_t)hdr[off+12] | ((uint32_t)(uint8_t)hdr[off+13]<<8) |
-                   ((uint32_t)(uint8_t)hdr[off+14]<<16) | ((uint32_t)(uint8_t)hdr[off+15]<<24);
-        } else if (std::memcmp(hdr + off, "data", 4) == 0) {
+    while (off + 8 <= static_cast<size_t>(got)) {
+        uint32_t len = (uint32_t)wav[off+4] | ((uint32_t)wav[off+5]<<8) |
+                       ((uint32_t)wav[off+6]<<16) | ((uint32_t)wav[off+7]<<24);
+        if (std::memcmp(wav + off, "fmt ", 4) == 0 && len >= 16) {
+            channels = (uint16_t)wav[off+10] | ((uint16_t)wav[off+11]<<8);
+            rate = (uint32_t)wav[off+12] | ((uint32_t)wav[off+13]<<8) |
+                   ((uint32_t)wav[off+14]<<16) | ((uint32_t)wav[off+15]<<24);
+        } else if (std::memcmp(wav + off, "data", 4) == 0) {
             data_off = off + 8;
             break;
         }
         off += 8 + ((len + 1) & ~1u);
     }
-    if (!data_off || !rate || !channels) {
+    if (!data_off || !rate || !channels || data_off >= static_cast<size_t>(got)) {
         ESP_LOGE(TAG, "TTS bad WAV header");
-        http->Close();
+        heap_caps_free(wav);
         return;
     }
-    char buf[2048];
+    const uint8_t* pcm = wav + data_off;
+    const size_t frames = static_cast<size_t>(got - data_off) / (2u * channels);
     std::vector<int16_t> out_chunk;
     uint32_t phase = 0;
-    auto emit_pcm = [&](const char* data, size_t bytes) {
-        const size_t frames = bytes / (2u * channels);
-        for (size_t i = 0; i < frames; ++i) {
-            const size_t p = i * 2u * channels;
-            const int16_t v = (int16_t)((uint16_t)(uint8_t)data[p] |
-                                        ((uint16_t)(uint8_t)data[p+1] << 8));
-            phase += 24000u;
-            while (phase >= rate) {
-                phase -= rate;
-                out_chunk.push_back(v);
-                if (out_chunk.size() >= 480u) {
-                    if (pcm_playback_callback_) pcm_playback_callback_(std::move(out_chunk));
-                    out_chunk.clear();
-                }
-            }
+    auto push_chunk = [&]() {
+        if (!out_chunk.empty() && pcm_playback_callback_) {
+            pcm_playback_callback_(std::move(out_chunk));
         }
+        out_chunk.clear();
     };
-    size_t skip = data_off > hdr_len ? data_off - hdr_len : 0;
-    size_t first = data_off < hdr_len ? hdr_len - data_off : 0;
-    if (first > 0) emit_pcm(hdr + data_off, first);
-    while (true) {
-        auto r = http->Read(buf, sizeof(buf));
-        if (!r) {
-            ESP_LOGE(TAG, "TTS read failed");
-            break;
-        }
-        if (*r == 0) break;
-        if (skip > 0) {
-            if ((size_t)*r <= skip) { skip -= *r; continue; }
-            emit_pcm(buf + skip, *r - skip);
-            skip = 0;
-        } else {
-            emit_pcm(buf, *r);
+    for (size_t i = 0; i < frames; ++i) {
+        const size_t p = i * 2u * channels;
+        const int16_t v = (int16_t)((uint16_t)pcm[p] | ((uint16_t)pcm[p+1] << 8));
+        phase += 24000u;
+        while (phase >= rate) {
+            phase -= rate;
+            out_chunk.push_back(v);
+            if (out_chunk.size() >= 480u) push_chunk();
         }
     }
-    if (!out_chunk.empty() && pcm_playback_callback_) {
-        pcm_playback_callback_(std::move(out_chunk));
-    }
-    http->Close();
-    ESP_LOGI(TAG, "TTS streamed");
+    push_chunk();
+    heap_caps_free(wav);
+    ESP_LOGI(TAG, "TTS buffered and played %d bytes rate=%u ch=%u", got,
+             static_cast<unsigned>(rate), static_cast<unsigned>(channels));
 }
 
 void LtvoxProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
