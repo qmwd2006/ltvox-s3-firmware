@@ -12,7 +12,7 @@
 #define TAG "LtvoxProtocol"
 
 #if !defined(CONFIG_LTVOX_MEDIA_URL)
-#define CONFIG_LTVOX_MEDIA_URL "http://music-player.cleanssh.com"
+#define CONFIG_LTVOX_MEDIA_URL "http://192.168.31.178:8080"
 #endif
 static std::string ltvox_media_url(const std::string& raw) {
     if (!raw.empty() && raw[0] == '/') {
@@ -22,7 +22,7 @@ static std::string ltvox_media_url(const std::string& raw) {
 }
 
 #if !defined(CONFIG_LTVOX_SERVER_URL)
-#define CONFIG_LTVOX_SERVER_URL "https://music-player.cleanssh.com"
+#define CONFIG_LTVOX_SERVER_URL "http://192.168.31.178:8080"
 #endif
 #if !defined(CONFIG_LTVOX_DEVICE_ID)
 #define CONFIG_LTVOX_DEVICE_ID "waveshare-s3-audio-01"
