@@ -9,7 +9,6 @@
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include <cstring>
-#include <esp_app_format.h>
 
 #define TAG "LtvoxProtocol"
 
@@ -671,8 +670,7 @@ bool LtvoxProtocol::CheckFirmware(std::string& url, std::string& version) {
     Settings settings("ltvox", false);
     std::string current = settings.GetString("fota_version");
     if (current.empty()) {
-        auto app_desc = esp_app_get_description();
-        if (app_desc && app_desc->version) current = std::string(app_desc->version);
+        current = "2.5.3";
     }
     if (new_version == current) return false;
     ESP_LOGI(TAG, "OTA firmware available: current=%s new=%s", current.c_str(), new_version.c_str());
