@@ -3,6 +3,7 @@ set(SOURCES
     "./hardeware_driver/bsp_board.c"
     "./speech_det_driver/mic_speech.c"
     "./audio_play_driver/audio_driver.c"
+    "./audio_play_driver/mp3_resampler.c"
     "./tca9555_driver/tca9555_driver.c"
     "./button_driver/button_driver.c"
     "./rgb_led_driver/rgb_led_driver.c"

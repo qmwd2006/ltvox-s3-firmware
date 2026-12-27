@@ -41,6 +41,7 @@ static char s_stream_url[512];
 static uint32_t s_stream_total;
 static uint32_t s_stream_read;
 static uint8_t s_stream_retries;
+static mp3_resampler_t s_resampler;
 #define STREAM_RING_SIZE 4096
 static uint8_t s_stream_ring[STREAM_RING_SIZE];
 static size_t s_ring_pos;
@@ -68,17 +69,20 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
     if (!s_music_active || !data || data_size < 4) return 0;
 
     const int16_t *src = (const int16_t *)data;
-    size_t frames = (size_t)data_size / (2 * sizeof(int16_t));
-    if (frames == 0) return 0;
+    size_t in_frames = (size_t)data_size / (2 * sizeof(int16_t));
+    if (in_frames == 0) return 0;
 
-    int16_t *out = (int16_t *)data;
+    int16_t *dst = malloc((size_t)in_frames * 2 * sizeof(int16_t));
+    if (!dst) return 0;
+    size_t out_frames = mp3_resampler_process(&s_resampler, src, in_frames,
+                                              dst, in_frames);
     uint32_t peak = 0;
-    for (size_t k = 0; k < frames; k++) {
-        int32_t l = src[k * 2];
-        int32_t r = src[k * 2 + 1];
+    for (size_t k = 0; k < out_frames; k++) {
+        int32_t l = dst[k * 2];
+        int32_t r = dst[k * 2 + 1];
         int32_t m = (l + r) / 2;
-        out[k * 2] = (int16_t)m;
-        out[k * 2 + 1] = (int16_t)m;
+        dst[k * 2] = (int16_t)m;
+        dst[k * 2 + 1] = (int16_t)m;
         if (m < 0) m = -m;
         if ((uint32_t)m > peak) peak = (uint32_t)m;
     }
@@ -87,15 +91,20 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
     s_channels = 2;
     s_bits = 16;
     s_out_calls++;
+    int out_bytes = (int)(out_frames * 2 * sizeof(int16_t));
     if (s_out_calls <= 5 || (s_out_calls % 100) == 1) {
         ESP_LOGI(TAG,
-                 "out#%u in=%d frames=%u rate=16000 peak=%u play_bytes=%d active=%d stream=%u/%u",
-                 (unsigned)s_out_calls, data_size, (unsigned)frames,
-                 (unsigned)peak, data_size, s_music_active ? 1 : 0,
+                 "out#%u in=%d in_frames=%u out_frames=%u phase=%u rate=44100->16000 peak=%u play_bytes=%d active=%d stream=%u/%u",
+                 (unsigned)s_out_calls, data_size, (unsigned)in_frames,
+                 (unsigned)out_frames, (unsigned)s_resampler.phase_q16,
+                 (unsigned)peak, out_bytes, s_music_active ? 1 : 0,
                  (unsigned)s_stream_read, (unsigned)s_stream_total);
     }
-    if (s_music_active) s_played_bytes += (uint32_t)data_size;
-    esp_audio_play((int16_t *)data, data_size, 500 / portTICK_PERIOD_MS);
+    if (out_frames > 0) {
+        if (s_music_active) s_played_bytes += (uint32_t)out_bytes;
+        esp_audio_play(dst, out_bytes, 500 / portTICK_PERIOD_MS);
+    }
+    free(dst);
     return 0;
 }
 
@@ -384,6 +393,7 @@ esp_gmf_err_t Audio_Play_Stream(const char *path)
     s_ring_pos = 0;
     s_ring_len = 0;
     s_music_active = true;
+    mp3_resampler_reset(&s_resampler);
     s_out_calls = 0;
     s_in_calls = 0;
     s_event_calls = 0;
