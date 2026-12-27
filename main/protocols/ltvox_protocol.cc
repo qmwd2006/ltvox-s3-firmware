@@ -77,7 +77,7 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         if (a > peak) peak = a;
         if (i < room) pcm_.push_back(packe->pcm[i]);
     }
-    if (peak > 300) {
+    if (peak > 150) {
         vad_started_ = true;
         silence_samples_ = 0;
     } else if (vad_started_) {
@@ -85,6 +85,10 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     }
     const bool vad_silence_done = vad_started_ && silence_samples_ >= 16000u / 2u;
     const bool max_len = pcm_.size() >= kMaxUploadSamples;
+    if (!vad_started_) {
+        if (max_len) pcm_.clear();
+        return true;
+    }
     if (vad_silence_done || max_len) {
         capturing_ = false;
         ESP_LOGI(TAG, "VAD end: upload pcm samples=%u peak=%d",
