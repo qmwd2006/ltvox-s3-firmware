@@ -147,9 +147,10 @@ void detect_Task(void *arg)
 void Speech_Init(void)
 {
     models = esp_srmodel_init("model"); // partition label defined in partitions.csv
-    afe_config_t *afe_config = afe_config_init(esp_get_input_format(), models, AFE_TYPE_FD, AFE_MODE_HIGH_PERF);
+    afe_config_t *afe_config = afe_config_init(esp_get_input_format(), models, AFE_TYPE_FD, AFE_MODE_LOW_COST);
     afe_config->aec_init = true;
-    afe_config->ns_init = true;
+    afe_config->aec_mode = AEC_MODE_FD_LOW_COST;
+    afe_config->ns_init = false;
     afe_config->vad_init = true;
     afe_handle = esp_afe_handle_from_config(afe_config);
     esp_afe_sr_data_t *afe_data = afe_handle->create_from_config(afe_config);
