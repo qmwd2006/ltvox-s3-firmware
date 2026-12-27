@@ -447,8 +447,9 @@ void Application::ActivationTask() {
     // Check for new assets version
     CheckAssetsVersion();
 
-    // Check for new firmware version
-    CheckNewVersion();
+    // ltvox mode: old xiaozhi /activate OTA is disabled. Old OTA server
+    // (192.168.31.236:8080) must not be contacted.
+    ESP_LOGI(TAG, "Ltvox mode: old xiaozhi OTA check skipped");
 
     // Initialize the protocol
     InitializeProtocol();
@@ -628,6 +629,9 @@ void Application::PeriodicOtaCheck() {
 }
 
 void Application::RunOtaCheck(bool force) {
+    (void)force;
+    // ltvox mode: old xiaozhi OTA is disabled; ltvox firmware API is not wired yet.
+    return;
     if (ota_upgrade_started_ || ota_check_in_progress_) {
         return;
     }
@@ -942,24 +946,9 @@ void Application::InitializeProtocol() {
 
     protocol_->Start();
 
-    // 独立控制 WebSocket（ctl_ws 段）：配置在 OTA 阶段写入 Settings，
-    // 这里不能依赖 ota_ 指针——激活完成后 ota_ 已被 reset，判断会永远为假。
-    // StartFromSettings 自己会检查 enabled/endpoint，未配置就直接返回 false。
-    ctl_channel_ = std::make_unique<CtlChannel>();
-    if (!ctl_channel_->StartFromSettings()) {
-        ctl_channel_.reset();
-    } else {
-        ESP_LOGI(TAG, "ctl_ws channel started");
-    }
-
-    // 旁路 MQTT 控制通道：仅在 OTA 下发可选 "mqtt_control" 段时启用，
-    // 与语音协议（protocol_）互相独立，用于 idle 状态下的远程触达。
-    if (ota_ != nullptr && ota_->HasMqttControlConfig()) {
-        mqtt_control_ = std::make_unique<MqttControl>();
-        if (!mqtt_control_->Start()) {
-            ESP_LOGW(TAG, "mqtt_control start failed");
-        }
-    }
+    // ltvox mode: do not start old xiaozhi ctl_ws / mqtt_control channels.
+    // They connect to the old xiaozhi server and can inject remote commands.
+    ESP_LOGI(TAG, "Ltvox mode: old ctl_ws/mqtt_control disabled");
 }
 
 void Application::ShowActivationCode(const std::string& code, const std::string& message) {
