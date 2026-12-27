@@ -7,4 +7,3 @@ typedef unsigned int uint32_t;
 typedef signed long long int64_t;
 typedef unsigned long long uint64_t;
 typedef unsigned char uint8_t;
-typedef int size_t;
