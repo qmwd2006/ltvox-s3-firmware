@@ -64,6 +64,7 @@ public:
     virtual bool IsAudioChannelOpened() const = 0;
     virtual bool UusesRawPcmUplink() const { return false; }
     virtual void SetPcmPlaybackCallback(std::function<void(std::vector<int16_t>&&)> cb) {}
+    virtual void OnPlaybackProgress(uint32_t playback_id, uint32_t position_ms) {}
     virtual bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) = 0;
     virtual void SendWakeWordDetected(const std::string& wake_word);
     virtual void SendStartListening(ListeningMode mode);

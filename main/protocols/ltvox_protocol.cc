@@ -1,6 +1,7 @@
 #include "ltvox_protocol.h"
 
 #include "board.h"
+#include "application.h"
 #include "settings.h"
 #include <http.h>
 #include <cJSON.h>
@@ -161,8 +162,45 @@ bool LtvoxProtocol::UploadVoice() {
         SetError("ltvox voice response JSON invalid");
         return false;
     }
+    bool music_started = false;
+    auto command = cJSON_GetObjectItem(root, "player_command");
+    if (command && cJSON_IsObject(command)) {
+        auto kind = cJSON_GetObjectItem(command, "type");
+        if (kind && cJSON_IsString(kind)) {
+            const std::string k(kind->valuestring);
+            auto& app = Application::GetInstance();
+            if (k == "play") {
+                auto cmd_url = cJSON_GetObjectItem(command, "url");
+                auto track = cJSON_GetObjectItem(command, "track_id");
+                if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
+                    std::string url(cmd_url->valuestring);
+                    if (url[0] == '/') {
+                        url = server_url_ + url;
+                    }
+                    std::string title;
+                    if (track && cJSON_IsString(track)) {
+                        title = std::string(track->valuestring);
+                    }
+                    app.PlayMusicNow(std::move(url), std::move(title));
+                    music_started = true;
+                }
+            } else if (k == "pause") {
+                app.PauseMusic();
+            } else if (k == "resume") {
+                app.ResumeMusic();
+            } else if (k == "stop") {
+                app.StopMusic();
+            } else if (k == "next") {
+                app.NextMusic();
+            } else if (k == "previous") {
+                app.PrevMusic();
+            } else {
+                ESP_LOGI(TAG, "ltvox player command: %s", k.c_str());
+            }
+        }
+    }
     auto reply_url = cJSON_GetObjectItem(root, "reply_url");
-    if (reply_url && cJSON_IsString(reply_url) && reply_url->valuestring[0]) {
+    if (!music_started && reply_url && cJSON_IsString(reply_url) && reply_url->valuestring[0]) {
         PlayWavUrl(std::string(reply_url->valuestring));
     }
     auto reply_text = cJSON_GetObjectItem(root, "reply_text");
@@ -266,4 +304,43 @@ void LtvoxProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
         }
         pcm_playback_callback_(std::move(part));
     }
+}
+
+void LtvoxProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position_ms) {
+    (void)playback_id;
+    if (token_.empty()) {
+        return;
+    }
+    const uint32_t now_s = esp_timer_get_time() / 1000000u;
+    if (now_s < last_progress_seconds_ + 2u) {
+        return;
+    }
+    last_progress_seconds_ = now_s;
+    auto& app = Application::GetInstance();
+    if (!app.IsMusicBusy()) {
+        return;
+    }
+    const uint32_t duration_ms = (uint32_t)app.MusicDurationSeconds() * 1000u;
+    app.Schedule([this, position_ms, duration_ms]() {
+        auto network = Board::GetInstance().GetNetwork();
+        if (!network) {
+            return;
+        }
+        auto http = network->CreateHttp(0);
+        http->SetHeader("Authorization", "Bearer " + token_);
+        http->SetHeader("X-Device-Id", device_id_);
+        http->SetHeader("Content-Type", "application/json");
+        char buf[96];
+        snprintf(buf, sizeof(buf), "{\"position_ms\":%lu,\"duration_ms\":%lu}",
+                 static_cast<unsigned long>(position_ms),
+                 static_cast<unsigned long>(duration_ms));
+        http->SetContent(std::string(buf));
+        if (auto opened = http->Open("POST", server_url_ + "/api/device/player/progress"); opened) {
+            auto status = http->GetStatusCode();
+            if (status && *status == 200) {
+                http->ReadAll();
+            }
+            http->Close();
+        }
+    });
 }

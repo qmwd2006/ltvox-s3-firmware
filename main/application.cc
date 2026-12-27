@@ -104,6 +104,9 @@ void Application::Initialize() {
     };
     callbacks.on_playback_progress = [this](uint32_t playback_id, uint32_t media_position_ms) {
         notify_player_.OnPlaybackProgress(playback_id, media_position_ms);
+        if (protocol_) {
+            protocol_->OnPlaybackProgress(playback_id, media_position_ms);
+        }
     };
     audio_service_.SetCallbacks(callbacks);
 
