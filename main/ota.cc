@@ -343,6 +343,28 @@ bool Ota::Upgrade(const std::string& firmware_url, std::function<void(int progre
 
     auto network = Board::GetInstance().GetNetwork();
     auto http = network->CreateHttp(0);
+    http->SetTimeout(8000);
+    {
+        Settings ltvox("ltvox", false);
+        std::string token = ltvox.GetString("device_token");
+        if (token.empty()) token = "ltvox-public-default-device-token";
+        std::string dev_id = ltvox.GetString("device_id");
+        if (dev_id.empty()) {
+            std::string mac = SystemInfo::GetMacAddress();
+            std::string hex;
+            for (size_t i = 0; i < mac.size(); ++i) {
+                const char ch = mac[i];
+                if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) hex.push_back(ch);
+                else if (ch >= 'A' && ch <= 'F') hex.push_back(static_cast<char>(ch - 'A' + 'a'));
+            }
+            if (hex.size() >= 4) {
+                dev_id = "waveshare-s3-audio-";
+                for (size_t i = hex.size() - 4; i < hex.size(); ++i) dev_id.push_back(hex[i]);
+            }
+        }
+        if (!token.empty()) http->SetHeader("Authorization", "Bearer " + token);
+        if (!dev_id.empty()) http->SetHeader("X-Device-Id", dev_id);
+    }
     if (auto opened = http->Open("GET", firmware_url); !opened) {
         ESP_LOGE(TAG, "Failed to open HTTP connection: %s", opened.error().ToString().c_str());
         return false;

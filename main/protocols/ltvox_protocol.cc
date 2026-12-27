@@ -9,6 +9,7 @@
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include <cstring>
+#include <esp_app_format.h>
 
 #define TAG "LtvoxProtocol"
 
@@ -630,6 +631,54 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
                  static_cast<unsigned>(vad_end_speech_),
                  static_cast<unsigned>(wav_body_.size() - 44u));
     }
+}
+
+bool LtvoxProtocol::CheckFirmware(std::string& url, std::string& version) {
+    auto network = Board::GetInstance().GetNetwork();
+    if (!network || token_.empty()) return false;
+    auto http = network->CreateHttp(0);
+    http->SetTimeout(8000);
+    http->SetHeader("Authorization", "Bearer " + token_);
+    http->SetHeader("X-Device-Id", device_id_);
+    http->SetHeader("Accept", "application/json");
+    const std::string info_url = server_url_ + "/api/device/firmware/info";
+    if (auto opened = http->Open("GET", info_url); !opened) {
+        ESP_LOGW(TAG, "OTA info open failed: %s", opened.error().ToString().c_str());
+        return false;
+    }
+    auto status = http->GetStatusCode();
+    if (!status || *status != 200) {
+        if (status) ESP_LOGW(TAG, "OTA info status=%d", *status);
+        http->Close();
+        return false;
+    }
+    std::string body = http->ReadAll();
+    http->Close();
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (!root) return false;
+    auto aval = cJSON_GetObjectItem(root, "available");
+    auto ver = cJSON_GetObjectItem(root, "version");
+    if (!aval || !cJSON_IsBool(aval) || !cJSON_IsTrue(aval)) {
+        cJSON_Delete(root);
+        return false;
+    }
+    if (!ver || !cJSON_IsString(ver) || !ver->valuestring[0]) {
+        cJSON_Delete(root);
+        return false;
+    }
+    const std::string new_version(ver->valuestring);
+    cJSON_Delete(root);
+    Settings settings("ltvox", false);
+    std::string current = settings.GetString("fota_version");
+    if (current.empty()) {
+        auto app_desc = esp_app_get_description();
+        if (app_desc && app_desc->version) current = std::string(app_desc->version);
+    }
+    if (new_version == current) return false;
+    ESP_LOGI(TAG, "OTA firmware available: current=%s new=%s", current.c_str(), new_version.c_str());
+    url = server_url_ + "/api/device/firmware";
+    version = new_version;
+    return true;
 }
 
 bool LtvoxProtocol::SyncTimeOnline() {

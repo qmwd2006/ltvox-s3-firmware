@@ -633,9 +633,6 @@ void Application::PeriodicOtaCheck() {
 }
 
 void Application::RunOtaCheck(bool force) {
-    (void)force;
-    // ltvox mode: old xiaozhi OTA is disabled; ltvox firmware API is not wired yet.
-    return;
     if (ota_upgrade_started_ || ota_check_in_progress_) {
         return;
     }
@@ -661,27 +658,18 @@ void Application::OtaCheckTaskEntry(void* arg) {
 }
 
 void Application::RunOtaCheckTask() {
-    // 使用局部 Ota 对象，避免与激活流程共享状态，也不依赖 ota_ 是否已释放。
-    Ota ota;
-    auto check = ota.CheckVersion();
-    if (!check) {
-        ESP_LOGW(TAG, "Periodic OTA check failed: %s", check.error().ToString().c_str());
+    std::string url;
+    std::string version;
+    const bool has_new_version = protocol_ && protocol_->CheckFirmware(url, version);
+    if (!has_new_version) {
         Schedule([this]() {
             ota_check_in_progress_ = false;
-            if (ota_retry_backoff_seconds_ == 0) {
-                ota_retry_backoff_seconds_ = 60;
-            } else {
-                ota_retry_backoff_seconds_ = std::min(ota_retry_backoff_seconds_ * 2, 3600);
-            }
-            next_ota_check_seconds_ = esp_timer_get_time() / 1000000 + ota_retry_backoff_seconds_;
-            ESP_LOGW(TAG, "Next OTA check in %d s", ota_retry_backoff_seconds_);
+            ota_retry_backoff_seconds_ = 0;
+            next_ota_check_seconds_ =
+                esp_timer_get_time() / 1000000 + kOtaCheckIntervalSeconds;
         });
         return;
     }
-
-    const bool has_new_version = ota.HasNewVersion();
-    const std::string url = ota.GetFirmwareUrl();
-    const std::string version = ota.GetFirmwareVersion();
     if (has_new_version) {
         ESP_LOGI(TAG, "Periodic OTA: new firmware %s available", version.c_str());
     }
@@ -2458,6 +2446,10 @@ bool Application::UpgradeFirmware(const std::string& url, const std::string& ver
         return false;
     } else {
         // Upgrade success, reboot immediately
+        if (!version.empty()) {
+            Settings ltvox("ltvox", true);
+            ltvox.SetString("fota_version", version);
+        }
         ESP_LOGI(TAG, "Firmware upgrade successful, rebooting...");
         display->SetChatMessage("system", "Upgrade successful, rebooting...");
         vTaskDelay(pdMS_TO_TICKS(1000));  // Brief pause to show message
