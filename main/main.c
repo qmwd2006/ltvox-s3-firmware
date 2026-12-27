@@ -408,7 +408,8 @@ void app_main(void)
     }
     s_voice_queue = xQueueCreate(VOICE_QUEUE_LEN, sizeof(voice_event_t));
     xTaskCreate(voice_worker, "voice", 8192, NULL, 4, NULL);
-    xTaskCreate(progress_worker, "progress", 4096, NULL, 3, NULL);
+    /* progress TLS allocation fails under current heap pressure; keep it disabled until memory is fixed */
+    // xTaskCreate(progress_worker, "progress", 4096, NULL, 3, NULL);
     xTaskCreate(boot_state_worker, "boot-state", 8 * 1024, NULL, 2, NULL);
 #if CONFIG_LTVOX_OTA_AUTO_CHECK
     xTaskCreate(ota_check_worker, "ota-check", 4096, NULL, 2, NULL);
