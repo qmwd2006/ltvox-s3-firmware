@@ -40,6 +40,7 @@ static char s_stream_url[512];
 static uint32_t s_stream_total;
 static uint32_t s_stream_read;
 static uint8_t s_stream_retries;
+static uint32_t s_rs_phase;
 
 static void Audio_PA_EN(void)
 {
@@ -55,12 +56,52 @@ static void Audio_PA_DIS(void)
 static int out_data_callback(uint8_t *data, int data_size, void *ctx)
 {
     (void)ctx;
-    if (s_music_active && data_size > 0) {
-        s_played_bytes += (uint32_t)data_size;
+    if (!s_music_active || !data || data_size < 4) return 0;
+
+    const int16_t *src = (const int16_t *)data;
+    size_t in_frames = (size_t)data_size / (2 * sizeof(int16_t));
+    if (in_frames == 0) return 0;
+
+    int16_t *dst = malloc(in_frames * 2 * sizeof(int16_t));
+    if (!dst) return 0;
+
+    const uint32_t src_rate = 44100;
+    const uint32_t dst_rate = 16000;
+    const uint32_t step_q16 = (uint32_t)(((uint64_t)src_rate << 16) / dst_rate);
+    uint64_t pos_q16 = s_rs_phase;
+    const uint64_t end_q16 = (uint64_t)in_frames << 16;
+    size_t out_frames = 0;
+
+    while (pos_q16 < end_q16 && out_frames < in_frames) {
+        size_t i = (size_t)(pos_q16 >> 16);
+        uint32_t frac = (uint32_t)(pos_q16 & 0xffffu);
+        int32_t l = src[i * 2];
+        int32_t r = src[i * 2 + 1];
+        if (i + 1 < in_frames) {
+            int32_t ln = src[(i + 1) * 2];
+            int32_t rn = src[(i + 1) * 2 + 1];
+            l += (int32_t)(((int64_t)(ln - l) * frac) >> 16);
+            r += (int32_t)(((int64_t)(rn - r) * frac) >> 16);
+        }
+        dst[out_frames * 2] = (int16_t)l;
+        dst[out_frames * 2 + 1] = (int16_t)r;
+        out_frames++;
+        pos_q16 += step_q16;
     }
-    esp_audio_play((int16_t*)data, data_size, 500 / portTICK_PERIOD_MS);
+
+    s_rs_phase = (uint32_t)(pos_q16 - end_q16);
+    s_sample_rate = dst_rate;
+    s_channels = 2;
+    s_bits = 16;
+    int out_bytes = (int)(out_frames * 2 * sizeof(int16_t));
+    if (out_frames > 0) {
+        if (s_music_active) s_played_bytes += (uint32_t)out_bytes;
+        esp_audio_play(dst, out_bytes, 500 / portTICK_PERIOD_MS);
+    }
+    free(dst);
     return 0;
 }
+
 static void close_stream(void)
 {
     if (s_stream_client) {
@@ -196,7 +237,6 @@ static void pipeline_init(void)
         .in.user_ctx = NULL,
         .out.cb = out_data_callback,
         .out.user_ctx = NULL,
-        .task_stack = 8 * 1024,
     };
 
     esp_gmf_err_t err = esp_audio_simple_player_new(&cfg, &handle);
@@ -302,6 +342,7 @@ esp_gmf_err_t Audio_Play_Stream(const char *path)
     s_file_size = s_stream_total;
     s_stream_client = client;
     s_music_active = true;
+    s_rs_phase = 0;
 
     esp_asp_music_info_t music_info = {
         .sample_rate = 44100,
