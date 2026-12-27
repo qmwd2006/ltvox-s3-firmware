@@ -9,7 +9,6 @@
 #include "mqtt_control.h"
 #include "mqtt_protocol.h"
 #include "ltvox_protocol.h"
-#include "ltvox_token_portal.h"
 #include "settings.h"
 #include "system_info.h"
 #include "text_glyph_payload.h"
@@ -942,7 +941,6 @@ void Application::InitializeProtocol() {
     // ltvox mode: do not start old xiaozhi ctl_ws / mqtt_control channels.
     // They connect to the old xiaozhi server and can inject remote commands.
     ESP_LOGI(TAG, "Ltvox mode: old ctl_ws/mqtt_control disabled");
-    ltvox_token_portal_start();
 }
 
 void Application::ShowActivationCode(const std::string& code, const std::string& message) {
