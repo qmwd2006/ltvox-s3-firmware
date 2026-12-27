@@ -171,11 +171,18 @@ bool LtvoxProtocol::UploadVoice() {
         return false;
     }
     auto http = network->CreateHttp(0);
+    http->SetTimeout(8000);
     http->SetHeader("Authorization", "Bearer " + token_);
     http->SetHeader("X-Device-Id", device_id_);
     http->SetHeader("Content-Type", "audio/wav");
     http->SetHeader("Accept", "application/json");
     http->SetContent(std::string(reinterpret_cast<const char*>(wav.data()), wav.size()));
+    // Release the WAV source buffer before TLS open: SRAM is ~100KB and
+    // http body + TLS handshake need the space.
+    {
+        std::vector<uint8_t> empty;
+        wav.swap(empty);
+    }
     const std::string url = server_url_ + "/api/device/voice";
     if (auto opened = http->Open("POST", url); !opened) {
         SetError("ltvox voice HTTP open failed", opened.error().ToString());
