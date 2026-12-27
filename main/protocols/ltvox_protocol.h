@@ -39,7 +39,11 @@ private:
     bool vad_started_ = false;
     size_t speech_samples_ = 0;
     size_t silence_samples_ = 0;
-    std::vector<int16_t> pcm_;
+    bool vad_end_pending_ = false;
+    size_t vad_end_speech_ = 0;
+    size_t vad_end_samples_ = 0;
+    std::string wav_body_;
+    std::vector<uint8_t> preroll_;
     std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
     uint32_t last_progress_seconds_ = 0;
     int last_volume_ = 60;

@@ -55,6 +55,53 @@ static std::string ltvox_mac_device_id() {
     return std::string(CONFIG_LTVOX_DEVICE_ID);
 }
 
+// Dynamic single-upload voice endpoint parameters (16 kHz mono, u-law 8-bit).
+static constexpr size_t kLtvoxMaxUploadSamples = 48000u;      // 3.0 s absolute max
+static constexpr size_t kLtvoxPreRollSamples = 4000u;         // 0.25 s pre-roll
+static constexpr size_t kLtvoxTrailingSilenceSamples = 8000u; // 0.5 s trailing silence
+static constexpr size_t kLtvoxMinSpeechSamples = 6400u;       // 0.4 s minimum speech
+static constexpr int32_t kLtvoxInputGain = 4;
+
+static int32_t ltvox_ulaw_mag(int32_t code7) {
+    const int32_t exp = code7 >> 4;
+    const int32_t mant = code7 & 0x0f;
+    const int32_t t = (((mant << 3) + 0x84) << exp) - 0x84;
+    return t;
+}
+
+static uint8_t ltvox_ulaw_encode(int16_t sample) {
+    int32_t v = static_cast<int32_t>(sample) * kLtvoxInputGain;
+    if (v > 32767) v = 32767;
+    if (v < -32768) v = -32768;
+    const int32_t sign = v < 0 ? 0x80 : 0;
+    int32_t mag = v < 0 ? -v : v;
+    if (mag > 32124) mag = 32124;
+    int32_t lo = 0;
+    int32_t hi = 127;
+    while (lo < hi) {
+        const int32_t mid = (lo + hi) / 2;
+        if (ltvox_ulaw_mag(mid) < mag) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    int32_t best = lo;
+    if (lo > 0) {
+        const int32_t before = ltvox_ulaw_mag(lo - 1);
+        const int32_t after = ltvox_ulaw_mag(lo);
+        if (mag - before <= after - mag) best = lo - 1;
+    }
+    const uint8_t ulaw = static_cast<uint8_t>((~(sign | best)) & 0xff);
+    return ulaw;
+}
+
+static void ltvox_append_encoded(std::string& out, const int16_t* pcm, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        out.push_back(static_cast<char>(ltvox_ulaw_encode(pcm[i])));
+    }
+}
+
 LtvoxProtocol::LtvoxProtocol() {
     server_url_ = CONFIG_LTVOX_SERVER_URL;
     Settings settings("ltvox", false);
@@ -100,21 +147,53 @@ void LtvoxProtocol::CloseAudioChannel(bool send_goodbye) {
 }
 
 bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
-    if (!packe) return false;
+    if (!packe) return true;
     if (!capturing_ || packe->pcm.empty()) return true;
-    for (size_t i = 0; i < packe->pcm.size(); ++i) {
-        pcm_.push_back(packe->pcm[i]);
+    const int16_t* data = packe->pcm.data();
+    const size_t n = packe->pcm.size();
+    if (!vad_started_) {
+        // Keep the newest pre-roll losslessly; speech data is never dropped
+        // once vad_started_ is set.
+        for (size_t i = 0; i < n; ++i) {
+            preroll_.push_back(ltvox_ulaw_encode(data[i]));
+        }
+        if (preroll_.size() > kLtvoxPreRollSamples) {
+            const size_t drop = preroll_.size() - kLtvoxPreRollSamples;
+            preroll_.erase(preroll_.begin(), preroll_.begin() + drop);
+        }
+        return true;
     }
-    if (vad_started_) speech_samples_ += packe->pcm.size();
-    constexpr size_t kMaxUploadSamples = 16000u;
-    if (!vad_started_ && pcm_.size() > kMaxUploadSamples) {
-        const size_t drop = pcm_.size() - kMaxUploadSamples / 2u;
-        pcm_.erase(pcm_.begin(), pcm_.begin() + drop);
-    } else if (vad_started_ && pcm_.size() >= kMaxUploadSamples) {
+    ltvox_append_encoded(wav_body_, data, n);
+    speech_samples_ += n;
+    if (vad_end_pending_) {
+        vad_end_samples_ += n;
+    }
+    if (speech_samples_ >= kLtvoxMaxUploadSamples) {
         vad_started_ = false;
-        ESP_LOGI(TAG, "VAD max: stop listening samples=%u",
-                 static_cast<unsigned>(pcm_.size()));
+        vad_end_pending_ = false;
+        capturing_ = false;
+        ESP_LOGI(TAG, "VAD max: stop listening samples=%u", static_cast<unsigned>(speech_samples_));
         Application::GetInstance().StopListening();
+        return true;
+    }
+    if (vad_end_pending_ && vad_end_samples_ >= kLtvoxTrailingSilenceSamples) {
+        vad_end_pending_ = false;
+        vad_started_ = false;
+        if (vad_end_speech_ >= kLtvoxMinSpeechSamples) {
+            ESP_LOGI(TAG, "VAD speaking end: stop listening speech=%u pcm=%u",
+                     static_cast<unsigned>(vad_end_speech_),
+                     static_cast<unsigned>(wav_body_.size() - 44u));
+            capturing_ = false;
+            Application::GetInstance().StopListening();
+        } else {
+            ESP_LOGI(TAG, "VAD short ignore speech=%u", static_cast<unsigned>(vad_end_speech_));
+            wav_body_.clear();
+            for (uint32_t i = 0; i < 44u; ++i) wav_body_.push_back(0);
+            preroll_.clear();
+            speech_samples_ = 0;
+            vad_end_speech_ = 0;
+            vad_end_samples_ = 0;
+        }
     }
     return true;
 }
@@ -125,8 +204,13 @@ bool LtvoxProtocol::SendText(const std::string& text) {
         if (text.find("\"state\":\"start\"") != std::string::npos ||
             text.find("\"state\":\"detect\"") != std::string::npos) {
             capturing_ = true;
-            pcm_.clear();
+            wav_body_.clear();
+            for (uint32_t i = 0; i < 44u; ++i) wav_body_.push_back(0);
+            preroll_.clear();
             vad_started_ = false;
+            vad_end_pending_ = false;
+            vad_end_speech_ = 0;
+            vad_end_samples_ = 0;
             speech_samples_ = 0;
             silence_samples_ = 0;
             OpenAudioChannel();
@@ -134,9 +218,13 @@ bool LtvoxProtocol::SendText(const std::string& text) {
                    text.find("\"type\":\"abort\"") != std::string::npos) {
             capturing_ = false;
             vad_started_ = false;
+            vad_end_pending_ = false;
             speech_samples_ = 0;
-            if (!pcm_.empty()) {
+            preroll_.clear();
+            if (wav_body_.size() > 44u) {
                 UploadVoice();
+            } else {
+                wav_body_.clear();
             }
         }
     }
@@ -144,72 +232,51 @@ bool LtvoxProtocol::SendText(const std::string& text) {
 }
 
 bool LtvoxProtocol::UploadVoice() {
-    if (pcm_.empty()) {
-        ESP_LOGW(TAG, "UploadVoice skipped: empty pcm");
+    if (wav_body_.size() <= 44u) {
+        wav_body_.clear();
+        ESP_LOGW(TAG, "UploadVoice skipped: empty");
         return false;
     }
-    ESP_LOGI(TAG, "UploadVoice: %u samples", static_cast<unsigned>(pcm_.size()));
     if (token_.empty()) {
         SetError("ltvox token missing in NVS");
-        pcm_.clear();
+        wav_body_.clear();
         return false;
     }
-    // Move the capture buffer out and free it before building the WAV string:
-    // only ~100KB SRAM is free, so keeping pcm + wav + string simultaneously OOMs.
-    std::vector<int16_t> pcm = std::move(pcm_);
-    pcm_.clear();
-    size_t samples = pcm.size();
-    if (samples > 16000u) samples = 16000u;
-    std::vector<uint8_t> wav;
-    const size_t data_len = samples * 2u;
-    wav.resize(44u + data_len);
-    auto w16 = [&wav](size_t off, uint16_t v) {
-        wav[off] = (uint8_t)(v & 0xffu);
-        wav[off + 1] = (uint8_t)((v >> 8) & 0xffu);
+    std::string wav = std::move(wav_body_);
+    wav_body_.clear();
+    size_t samples = wav.size() - 44u;
+    if (samples > kLtvoxMaxUploadSamples) samples = kLtvoxMaxUploadSamples;
+    const size_t data_len = samples;
+    if (wav.size() > 44u + data_len) {
+        // Keep header + bounded payload; this should only happen if a final
+        // chunk crossed the max between two callbacks.
+        wav.resize(44u + data_len);
+    }
+    ESP_LOGI(TAG, "UploadVoice: %u samples (ulaw, %u bytes)", static_cast<unsigned>(samples),
+             static_cast<unsigned>(data_len));
+    uint8_t* p = reinterpret_cast<uint8_t*>(wav.data());
+    auto w16 = [p](size_t off, uint16_t v) {
+        p[off] = (uint8_t)(v & 0xffu);
+        p[off + 1] = (uint8_t)((v >> 8) & 0xffu);
     };
-    auto w32 = [&wav](size_t off, uint32_t v) {
-        wav[off] = (uint8_t)(v & 0xffu);
-        wav[off + 1] = (uint8_t)((v >> 8) & 0xffu);
-        wav[off + 2] = (uint8_t)((v >> 16) & 0xffu);
-        wav[off + 3] = (uint8_t)((v >> 24) & 0xffu);
+    auto w32 = [p](size_t off, uint32_t v) {
+        p[off] = (uint8_t)(v & 0xffu);
+        p[off + 1] = (uint8_t)((v >> 8) & 0xffu);
+        p[off + 2] = (uint8_t)((v >> 16) & 0xffu);
+        p[off + 3] = (uint8_t)((v >> 24) & 0xffu);
     };
-    std::memcpy(wav.data(), "RIFF", 4);
+    std::memcpy(p, "RIFF", 4);
     w32(4, 36u + data_len);
-    std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+    std::memcpy(p + 8, "WAVEfmt ", 8);
     w32(16, 16);
-    w16(20, 1);
-    w16(22, 1);
-    w32(24, 16000);
-    w32(28, 32000);
-    w16(32, 2);
-    w16(34, 16);
-    std::memcpy(wav.data() + 36, "data", 4);
+    w16(20, 7);        // ITU G.711 u-law
+    w16(22, 1);        // mono
+    w32(24, 16000);    // sample rate
+    w32(28, 8000);     // bytes/sec
+    w16(32, 1);        // block align
+    w16(34, 8);        // bits per sample
+    std::memcpy(p + 36, "data", 4);
     w32(40, data_len);
-    int32_t maxv = 0;
-    for (size_t i = 0; i < samples; ++i) {
-        const int32_t a = pcm[i] < 0 ? -pcm[i] : pcm[i];
-        if (a > maxv) maxv = a;
-    }
-    uint32_t gain = 1;
-    if (maxv > 50 && maxv < 6000) {
-        gain = 6000u / static_cast<uint32_t>(maxv);
-        if (gain > 8) gain = 8;
-        if (gain < 1) gain = 1;
-    }
-    ESP_LOGI(TAG, "UploadVoice peak=%d gain=%u", static_cast<int>(maxv),
-             static_cast<unsigned>(gain));
-    for (size_t i = 0; i < samples; ++i) {
-        int32_t v = static_cast<int32_t>(pcm[i]) * static_cast<int32_t>(gain);
-        if (v > 32767) v = 32767;
-        if (v < -32768) v = -32768;
-        const uint16_t u = (uint16_t)static_cast<int16_t>(v);
-        wav[44 + i * 2] = (uint8_t)(u & 0xffu);
-        wav[45 + i * 2] = (uint8_t)((u >> 8) & 0xffu);
-    }
-    {
-        std::vector<int16_t> empty;
-        pcm.swap(empty);
-    }
 
     auto network = Board::GetInstance().GetNetwork();
     if (!network) {
@@ -222,13 +289,7 @@ bool LtvoxProtocol::UploadVoice() {
     http->SetHeader("X-Device-Id", device_id_);
     http->SetHeader("Content-Type", "audio/wav");
     http->SetHeader("Accept", "application/json");
-    http->SetContent(std::string(reinterpret_cast<const char*>(wav.data()), wav.size()));
-    // Release the WAV source buffer before TLS open: SRAM is ~100KB and
-    // http body + TLS handshake need the space.
-    {
-        std::vector<uint8_t> empty;
-        wav.swap(empty);
-    }
+    http->SetContent(std::move(wav));
     const std::string url = server_url_ + "/api/device/voice";
     if (auto opened = http->Open("POST", url); !opened) {
         SetError("ltvox voice HTTP open failed", opened.error().ToString());
@@ -252,7 +313,6 @@ bool LtvoxProtocol::UploadVoice() {
         SetError("ltvox voice response JSON invalid");
         return false;
     }
-    // Server player state is the volume truth (web slider / voice volume).
     auto pstate = cJSON_GetObjectItem(root, "state");
     if (pstate && cJSON_IsObject(pstate)) {
         auto sv = cJSON_GetObjectItem(pstate, "volume");
@@ -543,23 +603,32 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
         return;
     }
     if (speaking) {
-        if (!vad_started_ && speech_samples_ == 0 && pcm_.size() > 4000u) {
-            const size_t drop = pcm_.size() - 4000u;
-            pcm_.erase(pcm_.begin(), pcm_.begin() + drop);
+        vad_end_pending_ = false;
+        vad_end_samples_ = 0;
+        if (!vad_started_) {
+            // Append the newest pre-roll bytes (already encoded) and then
+            // continue appending every incoming sample with no drops.
+            if (preroll_.size() > 0) {
+                for (size_t i = 0; i < preroll_.size(); ++i) {
+                    wav_body_.push_back(static_cast<char>(preroll_[i]));
+                }
+                preroll_.clear();
+            }
+            if (wav_body_.size() < 44u) {
+                wav_body_.clear();
+                for (uint32_t i = 0; i < 44u; ++i) wav_body_.push_back(0);
+            }
+            vad_started_ = true;
+            speech_samples_ = 0;
+            ESP_LOGI(TAG, "VAD speaking start");
         }
-        vad_started_ = true;
-        ESP_LOGI(TAG, "VAD speaking start");
-    } else if (vad_started_) {
-        vad_started_ = false;
-        if (speech_samples_ >= 9600u && pcm_.size() > 16000u / 10u) {
-            ESP_LOGI(TAG, "VAD speaking end: stop listening spech=%u pcm=%u",
-                     static_cast<unsigned>(speech_samples_),
-                     static_cast<unsigned>(pcm_.size()));
-            Application::GetInstance().StopListening();
-        } else {
-            ESP_LOGI(TAG, "VAD short ignore spech=%u",
-                     static_cast<unsigned>(speech_samples_));
-        }
+    } else if (vad_started_ && !vad_end_pending_) {
+        vad_end_pending_ = true;
+        vad_end_speech_ = speech_samples_;
+        vad_end_samples_ = 0;
+        ESP_LOGI(TAG, "VAD speaking end pending: speech=%u pcm=%u",
+                 static_cast<unsigned>(vad_end_speech_),
+                 static_cast<unsigned>(wav_body_.size() - 44u));
     }
 }
 
