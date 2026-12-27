@@ -238,8 +238,12 @@ bool LtvoxProtocol::UploadVoice() {
                     if (track && cJSON_IsString(track)) {
                         title = std::string(track->valuestring);
                     }
-                    app.PlayMusicNow(std::move(url), std::move(title));
-                    music_started = true;
+                    if (PlayFromCatalog(title, url)) {
+                        music_started = true;
+                    } else {
+                        app.PlayMusicNow(std::move(url), std::move(title));
+                        music_started = true;
+                    }
                 }
             } else if (k == "pause") {
                 app.PauseMusic();
@@ -250,8 +254,12 @@ bool LtvoxProtocol::UploadVoice() {
                     std::string url(ltvox_media_url(std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) title = std::string(track->valuestring);
-                    app.PlayMusicNow(std::move(url), std::move(title));
-                    music_started = true;
+                    if (PlayFromCatalog(title, url)) {
+                        music_started = true;
+                    } else {
+                        app.PlayMusicNow(std::move(url), std::move(title));
+                        music_started = true;
+                    }
                 } else {
                     app.ResumeMusic();
                 }
@@ -556,4 +564,50 @@ void LtvoxProtocol::SendOffline() {
         http->Close();
     }
     ESP_LOGI(TAG, "offline reported");
+}
+
+bool LtvoxProtocol::PlayFromCatalog(const std::string& track_id, const std::string& fallback_url) {
+    (void)fallback_url;
+    if (token_.empty()) return false;
+    auto network = Board::GetInstance().GetNetwork();
+    if (!network) return false;
+    auto http = network->CreateHttp(0);
+    http->SetTimeout(5000);
+    http->SetHeader("Authorization", "Bearer " + token_);
+    http->SetHeader("X-Device-Id", device_id_);
+    if (auto opened = http->Open("GET", server_url_ + "/api/device/catalog"); !opened) return false;
+    auto status = http->GetStatusCode();
+    if (!status || *status != 200) { http->Close(); return false; }
+    std::string body = http->ReadAll();
+    http->Close();
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (!root) return false;
+    auto tracks = cJSON_GetObjectItem(root, "tracks");
+    if (!tracks || !cJSON_IsArray(tracks)) { cJSON_Delete(root); return false; }
+    std::string urls, titles;
+    int selected = 0;
+    int idx = 0;
+    cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, tracks) {
+        auto u = cJSON_GetObjectItem(item, "url");
+        auto t = cJSON_GetObjectItem(item, "title");
+        auto a = cJSON_GetObjectItem(item, "artist");
+        auto id = cJSON_GetObjectItem(item, "id");
+        if (!u || !cJSON_IsString(u) || !u->valuestring[0]) continue;
+        std::string url = ltvox_media_url(std::string(u->valuestring));
+        std::string title;
+        if (a && cJSON_IsString(a) && a->valuestring[0]) title = std::string(a->valuestring) + " - ";
+        if (t && cJSON_IsString(t)) title += std::string(t->valuestring);
+        if (idx > 0) { urls += "\n"; titles += "\n"; }
+        urls += url;
+        titles += title;
+        if (!track_id.empty() && id && cJSON_IsString(id) &&
+            std::string(id->valuestring) == track_id) selected = idx;
+        idx++;
+    }
+    cJSON_Delete(root);
+    if (idx == 0) return false;
+    Application::GetInstance().SetMusicQueue(urls, titles, selected);
+    ESP_LOGI(TAG, "catalog queue loaded: %d tracks, selected=%d", idx, selected);
+    return true;
 }
