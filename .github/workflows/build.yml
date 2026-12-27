@@ -1,159 +1,99 @@
-name: esp32s3-firmware
+name: Build Boards
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # 仅手动触发：本 fork 只用于编译单个音频板固件，
+  # 避免 push 时运行官方全量板型矩阵（非常耗时）。
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  prepare:
+    name: Determine variants to build
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
+    outputs:
+      variants: ${{ steps.select.outputs.variants }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Test build tooling
+        run: python -m unittest discover -s scripts/tests -v
+
+      - id: select
+        name: Select variants based on changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          CHANGED_FILE="$RUNNER_TEMP/changed-files.txt"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            git ls-files > "$CHANGED_FILE"
+          elif [[ "$EVENT_NAME" == "pull_request" ]]; then
+            # Checkout is the synthetic merge commit. Compare the PR branch
+            # from its merge base, excluding unrelated updates on main.
+            git diff --name-only --no-renames HEAD^1...HEAD^2 > "$CHANGED_FILE"
+          elif [[ "$BEFORE_SHA" =~ ^0+$ && "$GITHUB_REF" != "refs/heads/main" ]] && \
+               BASE_SHA=$(git merge-base HEAD origin/main); then
+            # First push of a ci/* branch has an all-zero before SHA.
+            git diff --name-only --no-renames "$BASE_SHA" HEAD > "$CHANGED_FILE"
+          elif [[ -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]] && \
+               git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            git diff --name-only --no-renames "$BEFORE_SHA" HEAD > "$CHANGED_FILE"
+          else
+            # A missing baseline (e.g. an unavailable force-pushed commit)
+            # must not silently omit changed boards.
+            git ls-files > "$CHANGED_FILE"
+          fi
+
+          cat "$CHANGED_FILE"
+
+          # Keep the full manual matrix out of environment variables.
+          python scripts/build.py --select-changed < "$CHANGED_FILE" > "$RUNNER_TEMP/variants.json"
+          {
+            printf 'variants='
+            cat "$RUNNER_TEMP/variants.json"
+          } >> "$GITHUB_OUTPUT"
+
   build:
-    runs-on: ubuntu-24.04
-    container: espressif/idf:release-v5.5
-
+    name: Build ${{ matrix.ci_name || matrix.full_name }}
+    needs: prepare
+    if: ${{ needs.prepare.outputs.variants != '[]' }}
+    strategy:
+      fail-fast: false  # 单个变体失败不影响其它变体
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.variants) }}
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Cache ESP-IDF tools
-        uses: actions/cache@v4
-        with:
-          path: /root/.espressif
-          key: esp-idf-${{ runner.os }}-release-v5.5
-
-      - name: Build
+      - name: Build current variant
         shell: bash
-        run: |
-          . "$IDF_PATH/export.sh"
-          idf.py build
-
-      - name: Upload firmware artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ltvox-s3-firmware
-          path: |
-            build/factory_01.bin
-            build/ota_data_initial.bin
-            build/bootloader/bootloader.bin
-            build/partition_table/partition-table.bin
-            build/srmodels/srmodels.bin
-            build/flasher_args.json
-
-      - name: Package release assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          . "$IDF_PATH/export.sh"
-          cp build/factory_01.bin ltvox-s3-firmware.bin
-          (
-            cd build
-            python3 -m zipfile -c ../ltvox-s3-firmware.zip factory_01.bin ota_data_initial.bin bootloader/bootloader.bin partition_table/partition-table.bin srmodels/srmodels.bin flasher_args.json
-          )
-
-      - name: Create release
-        id: create_release
-        uses: actions/create-release@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v0.1.0-build${{ github.run_id }}
-          release_name: ltvox-s3-firmware v0.1.0
-          body: |
-            ltvox-s3-firmware v0.1.0 public tokenless build.
-            Device token is configured through Wi-Fi provisioning custom-data endpoint.
-          draft: false
-          prerelease: false
-
-      - name: Upload release zip
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./ltvox-s3-firmware.zip
-          asset_name: ltvox-s3-firmware.zip
-          asset_content_type: application/zip
-
-      - name: Upload release app image
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./ltvox-s3-firmware.bin
-          asset_name: ltvox-s3-firmware.bin
-          asset_content_type: application/octet-stream
-
-      - name: Keep only latest release
-        uses: sgpublic/delete-release-action@v1.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          repo: qmwd2006/ltvox-s3-firmware
-          release-drop: true
-          release-keep-count: 0
-          release-drop-tag: true
-          pre-release-drop: true
-          pre-release-keep-count: -1
-          pre-release-drop-tag: true
-          draft-drop: true
-          draft-drop-count: -1
-
-  build-ble:
-    runs-on: ubuntu-24.04
-    container: espressif/idf:release-v5.5
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Cache ESP-IDF tools
-        uses: actions/cache@v4
-        with:
-          path: /root/.espressif
-          key: esp-idf-ble-${{ runner.os }}-release-v5.5
-
-      - name: Build BLE provisioning variant
-        shell: bash
+          BOARD: ${{ matrix.board }}
+          VARIANT: ${{ matrix.name }}
+          BUILD_OPTIONS_JSON: ${{ toJSON(matrix.ci_build_options) }}
         run: |
-          . "$IDF_PATH/export.sh"
-          cp sdkconfig sdkconfig.ble
-          cat sdkconfig.ble.defaults >> sdkconfig.ble
-          idf.py -B build-ble -DSDKCONFIG=sdkconfig.ble build
+          source "$IDF_PATH/export.sh"
+          OPTIONS=()
+          if [[ "$BUILD_OPTIONS_JSON" != "null" && -n "$BUILD_OPTIONS_JSON" ]]; then
+            OPTIONS+=(--build-options-json "$BUILD_OPTIONS_JSON")
+          fi
+          python scripts/build.py "$BOARD" --name "$VARIANT" "${OPTIONS[@]}"
 
-      - name: Upload BLE artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
         with:
-          name: ltvox-s3-firmware-ble
-          path: |
-            build-ble/factory_01.bin
-            build-ble/ota_data_initial.bin
-            build-ble/bootloader/bootloader.bin
-            build-ble/partition_table/partition-table.bin
-            build-ble/srmodels/srmodels.bin
-            build-ble/flasher_args.json
-
-  tdd:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Run host TDD tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          for t in tests/test_*.c; do
-            b=${t##*/}
-            b=${b%.c}
-            gcc -std=c11 -Wall -Wextra -I tests/support \
-              -I main/audio_play_driver -I main/net -I main/audio -I main/rgb_led_driver \
-              "$t" main/audio_play_driver/mp3_resampler.c main/net/ota_codec.c \
-              main/audio/wav_format.c main/net/portal_form.c \
-              main/rgb_led_driver/led_brightness.c \
-              -o "/tmp/$b"
-            "/tmp/$b"
-          done
+          name: xiaozhi_${{ matrix.ci_name || matrix.full_name }}_${{ github.sha }}
+          path: build/merged-binary.bin
+          if-no-files-found: error
