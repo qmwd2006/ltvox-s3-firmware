@@ -171,7 +171,7 @@ esp_err_t bsp_codec_dac_init(int sample_rate, int channel_format, int bits_per_c
         .sample_rate = sample_rate,
         .channel = channel_format,
     };
-    esp_codec_dev_set_out_vol(play_dev, PLAYER_VOLUME);
+    esp_codec_dev_set_out_vol(play_dev, (PLAYER_VOLUME * PLAYER_VOLUME_MAX) / 100);
     esp_codec_dev_open(play_dev, &fs);
 
     return ret_val;
@@ -244,13 +244,20 @@ static esp_err_t bsp_codec_dac_deinit()
     return ret_val;
 }
 
+static int scale_play_volume(int volume)
+{
+    if (volume < 0) volume = 0;
+    if (volume > 100) volume = 100;
+    return (volume * PLAYER_VOLUME_MAX) / 100;
+}
+
 esp_err_t esp_audio_set_play_vol(int volume)
 {
     if (!play_dev) {
         ESP_LOGE(TAG, "DAC codec init fail");
         return ESP_FAIL;
     }
-    esp_codec_dev_set_out_vol(play_dev, volume);
+    esp_codec_dev_set_out_vol(play_dev, scale_play_volume(volume));
     return ESP_OK;
 }
 

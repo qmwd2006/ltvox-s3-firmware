@@ -87,6 +87,7 @@ extern "C" {
  *
  */
 #define PLAYER_VOLUME   (60)
+#define PLAYER_VOLUME_MAX (40)
 
 /**
  * @brief ESP32-S3-HMI-DevKit power control IO
