@@ -67,14 +67,16 @@ static int out_data_callback(uint8_t *data, int data_size, void *ctx)
     size_t frames = (size_t)data_size / (2 * sizeof(int16_t));
     if (frames == 0) return 0;
 
+    int16_t *out = (int16_t *)data;
     uint32_t peak = 0;
     for (size_t k = 0; k < frames; k++) {
         int32_t l = src[k * 2];
         int32_t r = src[k * 2 + 1];
-        if (l < 0) l = -l;
-        if (r < 0) r = -r;
-        uint32_t v = l > r ? (uint32_t)l : (uint32_t)r;
-        if (v > peak) peak = v;
+        int32_t m = (l + r) / 2;
+        out[k * 2] = (int16_t)m;
+        out[k * 2 + 1] = (int16_t)m;
+        if (m < 0) m = -m;
+        if ((uint32_t)m > peak) peak = (uint32_t)m;
     }
 
     s_sample_rate = MP3_RESAMPLER_DST_RATE;
