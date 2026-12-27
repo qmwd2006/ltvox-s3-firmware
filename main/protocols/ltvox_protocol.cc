@@ -58,19 +58,16 @@ void LtvoxProtocol::CloseAudioChannel(bool send_goodbye) {
 }
 
 bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
-    if (!packe) {
-        return false;
-    }
-    if (!capturing_ || !vad_started_ || packe->pcm.empty()) {
-        return true;
-    }
-    const size_t n = packe->pcm.size();
-    constexpr size_t kMaxUploadSamples = 16000u;
-    const size_t room = pcm_.size() < kMaxUploadSamples ? kMaxUploadSamples - pcm_.size() : 0;
-    for (size_t i = 0; i < n && i < room; ++i) {
+    if (!packe) return false;
+    if (!capturing_ || packe->pcm.empty()) return true;
+    for (size_t i = 0; i < packe->pcm.size(); ++i) {
         pcm_.push_back(packe->pcm[i]);
     }
-    if (pcm_.size() >= kMaxUploadSamples) {
+    constexpr size_t kMaxUploadSamples = 16000u;
+    if (!vad_started_ && pcm_.size() > kMaxUploadSamples) {
+        const size_t drop = pcm_.size() - kMaxUploadSamples / 2u;
+        pcm_.erase(pcm_.begin(), pcm_.begin() + drop);
+    } else if (vad_started_ && pcm_.size() >= kMaxUploadSamples) {
         vad_started_ = false;
         ESP_LOGI(TAG, "VAD max: stop listening samples=%u",
                  static_cast<unsigned>(pcm_.size()));
@@ -260,39 +257,103 @@ bool LtvoxProtocol::UploadVoice() {
 }
 
 void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
-    ESP_LOGI(TAG, "PlayWavUrl: %s", raw_url.c_str());
+    ESP_LOGI(TAG, "PlayWavUrl stream: %s", raw_url.c_str());
     std::string url = raw_url;
-    if (url.length() > 0 && url[0] == '/') {
-        url = server_url_ + url;
-    }
+    if (url.length() > 0 && url[0] == '/') url = server_url_ + url;
     auto network = Board::GetInstance().GetNetwork();
-    if (!network) {
-        return;
-    }
+    if (!network) return;
     auto http = network->CreateHttp(0);
+    http->SetTimeout(8000);
     http->SetHeader("X-Device-Id", device_id_);
-    if (!token_.empty()) {
-        http->SetHeader("Authorization", "Bearer " + token_);
-    }
+    if (!token_.empty()) http->SetHeader("Authorization", "Bearer " + token_);
     if (auto opened = http->Open("GET", url); !opened) {
         ESP_LOGE(TAG, "WAV open failed: %s", url.c_str());
         return;
     }
     auto status = http->GetStatusCode();
-    if (!status) {
+    if (!status || *status != 200) {
+        ESP_LOGE(TAG, "WAV status failed: %d", status ? *status : 0);
         http->Close();
         return;
     }
-    std::string body = http->ReadAll();
-    http->Close();
-    if (*status != 200) {
-        ESP_LOGE(TAG, "WAV download failed: %d", *status);
+    char hdr[512];
+    size_t hdr_len = 0;
+    while (hdr_len < 44) {
+        auto r = http->Read(hdr + hdr_len, 44 - hdr_len);
+        if (!r || *r == 0) break;
+        hdr_len += *r;
+    }
+    if (hdr_len < 44 || std::memcmp(hdr, "RIFF", 4) != 0 ||
+        std::memcmp(hdr + 8, "WAVE", 4) != 0) {
+        ESP_LOGE(TAG, "TTS is not RIFF/WAVE");
+        http->Close();
         return;
     }
-    std::vector<uint8_t> bytes;
-    bytes.resize(body.size());
-    std::memcpy(bytes.data(), body.data(), body.size());
-    PlayWavBytes(bytes);
+    uint16_t channels = 1;
+    uint32_t rate = 16000;
+    size_t data_off = 0;
+    size_t off = 12;
+    while (off + 8 <= hdr_len) {
+        uint32_t len = (uint32_t)(uint8_t)hdr[off+4] | ((uint32_t)(uint8_t)hdr[off+5]<<8) |
+                       ((uint32_t)(uint8_t)hdr[off+6]<<16) | ((uint32_t)(uint8_t)hdr[off+7]<<24);
+        if (std::memcmp(hdr + off, "fmt ", 4) == 0 && len >= 16) {
+            channels = (uint16_t)(uint8_t)hdr[off+10] | ((uint16_t)(uint8_t)hdr[off+11]<<8);
+            rate = (uint32_t)(uint8_t)hdr[off+12] | ((uint32_t)(uint8_t)hdr[off+13]<<8) |
+                   ((uint32_t)(uint8_t)hdr[off+14]<<16) | ((uint32_t)(uint8_t)hdr[off+15]<<24);
+        } else if (std::memcmp(hdr + off, "data", 4) == 0) {
+            data_off = off + 8;
+            break;
+        }
+        off += 8 + ((len + 1) & ~1u);
+    }
+    if (!data_off || !rate || !channels) {
+        ESP_LOGE(TAG, "TTS bad WAV header");
+        http->Close();
+        return;
+    }
+    char buf[2048];
+    std::vector<int16_t> out_chunk;
+    uint32_t phase = 0;
+    auto emit_pcm = [&](const char* data, size_t bytes) {
+        const size_t frames = bytes / (2u * channels);
+        for (size_t i = 0; i < frames; ++i) {
+            const size_t p = i * 2u * channels;
+            const int16_t v = (int16_t)((uint16_t)(uint8_t)data[p] |
+                                        ((uint16_t)(uint8_t)data[p+1] << 8));
+            phase += 24000u;
+            while (phase >= rate) {
+                phase -= rate;
+                out_chunk.push_back(v);
+                if (out_chunk.size() >= 480u) {
+                    if (pcm_playback_callback_) pcm_playback_callback_(std::move(out_chunk));
+                    out_chunk.clear();
+                }
+            }
+        }
+    };
+    size_t skip = data_off > hdr_len ? data_off - hdr_len : 0;
+    size_t first = data_off < hdr_len ? hdr_len - data_off : 0;
+    if (first > 0) emit_pcm(hdr + data_off, first);
+    while (true) {
+        auto r = http->Read(buf, sizeof(buf));
+        if (!r) {
+            ESP_LOGE(TAG, "TTS read failed");
+            break;
+        }
+        if (*r == 0) break;
+        if (skip > 0) {
+            if ((size_t)*r <= skip) { skip -= *r; continue; }
+            emit_pcm(buf + skip, *r - skip);
+            skip = 0;
+        } else {
+            emit_pcm(buf, *r);
+        }
+    }
+    if (!out_chunk.empty() && pcm_playback_callback_) {
+        pcm_playback_callback_(std::move(out_chunk));
+    }
+    http->Close();
+    ESP_LOGI(TAG, "TTS streamed");
 }
 
 void LtvoxProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
@@ -400,7 +461,10 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
         return;
     }
     if (speaking) {
-        if (!vad_started_) pcm_.clear();
+        if (!vad_started_ && pcm_.size() > 4000u) {
+            const size_t drop = pcm_.size() - 4000u;
+            pcm_.erase(pcm_.begin(), pcm_.begin() + drop);
+        }
         vad_started_ = true;
         ESP_LOGI(TAG, "VAD speaking start");
     } else if (vad_started_) {
