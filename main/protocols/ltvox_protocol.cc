@@ -71,11 +71,10 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         pcm_.push_back(packe->pcm[i]);
     }
     if (pcm_.size() >= kMaxUploadSamples) {
-        capturing_ = false;
         vad_started_ = false;
-        ESP_LOGI(TAG, "VAD max: upload pcm samples=%u",
+        ESP_LOGI(TAG, "VAD max: stop listening samples=%u",
                  static_cast<unsigned>(pcm_.size()));
-        UploadVoice();
+        Application::GetInstance().StopListening();
     }
     return true;
 }
@@ -93,12 +92,9 @@ bool LtvoxProtocol::SendText(const std::string& text) {
         } else if (text.find("\"state\":\"stop\"") != std::string::npos ||
                    text.find("\"type\":\"abort\"") != std::string::npos) {
             capturing_ = false;
-            if (vad_started_ && !pcm_.empty()) {
-                vad_started_ = false;
+            vad_started_ = false;
+            if (!pcm_.empty()) {
                 UploadVoice();
-            } else {
-                pcm_.clear();
-                vad_started_ = false;
             }
         }
     }
@@ -404,20 +400,17 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
         return;
     }
     if (speaking) {
-        if (!vad_started_) {
-            pcm_.clear();
-        }
+        if (!vad_started_) pcm_.clear();
         vad_started_ = true;
         ESP_LOGI(TAG, "VAD speaking start");
     } else if (vad_started_) {
         vad_started_ = false;
         if (pcm_.size() > 16000u / 10u) {
-            capturing_ = false;
-            ESP_LOGI(TAG, "VAD speaking end: schedule upload pcm samples=%u",
+            ESP_LOGI(TAG, "VAD speaking end: stop listening pcm samples=%u",
                      static_cast<unsigned>(pcm_.size()));
-            Application::GetInstance().Schedule([this]() {
-                UploadVoice();
-            });
+            // Auto-stop listening; main loop calls protocol_->SendText(stop)
+            // which performs UploadVoice on the main task stack.
+            Application::GetInstance().StopListening();
         } else {
             pcm_.clear();
         }

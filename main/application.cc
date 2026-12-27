@@ -2376,7 +2376,8 @@ void Application::SetListeningMode(ListeningMode mode) {
 }
 
 ListeningMode Application::GetDefaultListeningMode() const {
-    return aec_mode_ == kAecOff ? kListeningModeAutoStop : kListeningModeRealtime;
+    // ltvox uses one-shot WAV uploads; never use realtime streaming mode.
+    return kListeningModeAutoStop;
 }
 
 void Application::Reboot() {
