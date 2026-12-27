@@ -413,9 +413,11 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
         vad_started_ = false;
         if (pcm_.size() > 16000u / 10u) {
             capturing_ = false;
-            ESP_LOGI(TAG, "VAD speaking end: upload pcm samples=%u",
+            ESP_LOGI(TAG, "VAD speaking end: schedule upload pcm samples=%u",
                      static_cast<unsigned>(pcm_.size()));
-            UploadVoice();
+            Application::GetInstance().Schedule([this]() {
+                UploadVoice();
+            });
         } else {
             pcm_.clear();
         }
