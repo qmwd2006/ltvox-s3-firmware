@@ -28,6 +28,9 @@ static std::string ltvox_media_url(const std::string& raw) {
 #if !defined(CONFIG_LTVOX_DEVICE_ID)
 #define CONFIG_LTVOX_DEVICE_ID "waveshare-s3-audio-01"
 #endif
+#if !defined(CONFIG_LTVOX_DEFAULT_DEVICE_TOKEN)
+#define CONFIG_LTVOX_DEFAULT_DEVICE_TOKEN "ltvox-public-default-device-token"
+#endif
 
 static std::string ltvox_mac_device_id() {
     std::string mac = SystemInfo::GetMacAddress();
@@ -56,6 +59,9 @@ LtvoxProtocol::LtvoxProtocol() {
     server_url_ = CONFIG_LTVOX_SERVER_URL;
     Settings settings("ltvox", false);
     token_ = settings.GetString("device_token");
+    if (token_.empty()) {
+        token_ = CONFIG_LTVOX_DEFAULT_DEVICE_TOKEN;
+    }
     device_id_ = settings.GetString("device_id");
     if (device_id_.empty()) {
         device_id_ = ltvox_mac_device_id();
