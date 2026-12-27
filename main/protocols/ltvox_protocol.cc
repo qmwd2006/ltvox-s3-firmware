@@ -222,6 +222,22 @@ bool LtvoxProtocol::UploadVoice() {
         SetError("ltvox voice response JSON invalid");
         return false;
     }
+    // Server player state is the volume truth (web slider / voice volume).
+    auto pstate = cJSON_GetObjectItem(root, "state");
+    if (pstate && cJSON_IsObject(pstate)) {
+        auto sv = cJSON_GetObjectItem(pstate, "volume");
+        auto sm = cJSON_GetObjectItem(pstate, "muted");
+        if (cJSON_IsNumber(sv)) {
+            int vol = sv->valueint;
+            if (vol < 0) vol = 0;
+            if (vol > 100) vol = 100;
+            last_volume_ = vol;
+        }
+        if (cJSON_IsBool(sm)) {
+            muted_ = cJSON_IsTrue(sm);
+        }
+        Board::GetInstance().GetAudioCodec()->SetOutputVolume(muted_ ? 0 : last_volume_);
+    }
     bool music_started = false;
     auto command = cJSON_GetObjectItem(root, "player_command");
     if (command && cJSON_IsObject(command)) {
@@ -269,6 +285,24 @@ bool LtvoxProtocol::UploadVoice() {
                 app.NextMusic();
             } else if (k == "previous") {
                 app.PrevMusic();
+            } else if (k == "volume") {
+                auto v = cJSON_GetObjectItem(command, "value");
+                if (cJSON_IsNumber(v)) {
+                    int vol = v->valueint;
+                    if (vol < 0) vol = 0;
+                    if (vol > 100) vol = 100;
+                    last_volume_ = vol;
+                    if (!muted_) Board::GetInstance().GetAudioCodec()->SetOutputVolume(vol);
+                    ESP_LOGI(TAG, "ltvox set volume=%d", vol);
+                }
+            } else if (k == "mute") {
+                muted_ = true;
+                Board::GetInstance().GetAudioCodec()->SetOutputVolume(0);
+                ESP_LOGI(TAG, "ltvox muted");
+            } else if (k == "unmute") {
+                muted_ = false;
+                Board::GetInstance().GetAudioCodec()->SetOutputVolume(last_volume_);
+                ESP_LOGI(TAG, "ltvox unmuted volume=%d", last_volume_);
             } else {
                 ESP_LOGI(TAG, "ltvox player command: %s", k.c_str());
             }

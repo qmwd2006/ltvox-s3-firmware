@@ -42,6 +42,8 @@ private:
     std::vector<int16_t> pcm_;
     std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
     uint32_t last_progress_seconds_ = 0;
+    int last_volume_ = 60;
+    bool muted_ = false;
 };
 
 #endif  // LTVOX_PROTOCOL_H
