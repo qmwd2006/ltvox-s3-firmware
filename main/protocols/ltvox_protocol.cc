@@ -73,6 +73,7 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
 }
 
 bool LtvoxProtocol::SendText(const std::string& text) {
+    ESP_LOGI(TAG, "SendText: %s", text.c_str());
     if (text.find("listen") != std::string::npos) {
         if (text.find("\"state\":\"start\"") != std::string::npos ||
             text.find("\"state\":\"detect\"") != std::string::npos) {
@@ -90,8 +91,10 @@ bool LtvoxProtocol::SendText(const std::string& text) {
 
 bool LtvoxProtocol::UploadVoice() {
     if (pcm_.empty()) {
+        ESP_LOGW(TAG, "UploadVoice skipped: empty pcm");
         return false;
     }
+    ESP_LOGI(TAG, "UploadVoice: %u samples", static_cast<unsigned>(pcm_.size()));
     if (token_.empty()) {
         SetError("ltvox token missing in NVS");
         pcm_.clear();
@@ -152,6 +155,7 @@ bool LtvoxProtocol::UploadVoice() {
     }
     std::string body = http->ReadAll();
     http->Close();
+    ESP_LOGI(TAG, "voice HTTP status=%d body=%s", *status, body.c_str());
     if (*status != 200) {
         ESP_LOGE(TAG, "Voice upload failed: %d %s", *status, body.c_str());
         SetError("ltvox voice upload failed");
@@ -212,6 +216,7 @@ bool LtvoxProtocol::UploadVoice() {
 }
 
 void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
+    ESP_LOGI(TAG, "PlayWavUrl: %s", raw_url.c_str());
     std::string url = raw_url;
     if (url.length() > 0 && url[0] == '/') {
         url = server_url_ + url;
@@ -320,6 +325,7 @@ void LtvoxProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position_m
     if (!app.IsMusicBusy()) {
         return;
     }
+    ESP_LOGI(TAG, "progress pos=%lu ms", static_cast<unsigned long>(position_ms));
     const uint32_t duration_ms = (uint32_t)app.MusicDurationSeconds() * 1000u;
     app.Schedule([this, position_ms, duration_ms]() {
         auto network = Board::GetInstance().GetNetwork();
