@@ -159,10 +159,26 @@ bool LtvoxProtocol::UploadVoice() {
     w16(34, 16);
     std::memcpy(wav.data() + 36, "data", 4);
     w32(40, data_len);
+    int32_t maxv = 0;
     for (size_t i = 0; i < samples; ++i) {
-        const uint16_t v = (uint16_t)pcm[i];
-        wav[44 + i * 2] = (uint8_t)(v & 0xffu);
-        wav[45 + i * 2] = (uint8_t)((v >> 8) & 0xffu);
+        const int32_t a = pcm[i] < 0 ? -pcm[i] : pcm[i];
+        if (a > maxv) maxv = a;
+    }
+    uint32_t gain = 1;
+    if (maxv > 50 && maxv < 6000) {
+        gain = 6000u / static_cast<uint32_t>(maxv);
+        if (gain > 8) gain = 8;
+        if (gain < 1) gain = 1;
+    }
+    ESP_LOGI(TAG, "UploadVoice peak=%d gain=%u", static_cast<int>(maxv),
+             static_cast<unsigned>(gain));
+    for (size_t i = 0; i < samples; ++i) {
+        int32_t v = static_cast<int32_t>(pcm[i]) * static_cast<int32_t>(gain);
+        if (v > 32767) v = 32767;
+        if (v < -32768) v = -32768;
+        const uint16_t u = (uint16_t)static_cast<int16_t>(v);
+        wav[44 + i * 2] = (uint8_t)(u & 0xffu);
+        wav[45 + i * 2] = (uint8_t)((u >> 8) & 0xffu);
     }
     {
         std::vector<int16_t> empty;
