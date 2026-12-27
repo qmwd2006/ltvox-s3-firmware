@@ -35,17 +35,17 @@ static std::string ltvox_mac_device_id() {
     for (size_t i = 0; i < mac.size(); ++i) {
         const char ch = mac[i];
         if (ch >= '0' && ch <= '9') {
-            hex.push(ch);
+            hex.push_back(ch);
         } else if (ch >= 'a' && ch <= 'f') {
-            hex.push(ch);
+            hex.push_back(ch);
         } else if (ch >= 'A' && ch <= 'F') {
-            hex.push(static_cast<char>(ch - 'A' + 'a'));
+            hex.push_back(static_cast<char>(ch - 'A' + 'a'));
         }
     }
     if (hex.size() >= 4) {
         std::string id("waveshare-s3-audio-");
         for (size_t i = hex.size() - 4; i < hex.size(); ++i) {
-            id.push(hex[i]);
+            id.push_back(hex[i]);
         }
         return id;
     }
