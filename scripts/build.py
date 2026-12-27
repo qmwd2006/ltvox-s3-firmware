@@ -1418,21 +1418,6 @@ def _prepare_target(target: str, preview: bool) -> None:
         print(f"[INFO] Configuring target {target}.")
 
 
-def _patch_wifi_component() -> None:
-    """Overlay the ltvox token field into the resolved WiFi provisioning component."""
-    src = Path("overides/esp-wifi-connect")
-    dst = Path("managed_components/78__esp-wifi-connect")
-    if not dst.exists():
-        print(f"[WARN] {dst} not found; skip WiFi component patch")
-        return
-    for rel in ("wifi_configuration_ap.cc", "assets/wifi_configuration.html"):
-        text = (src / rel).read_text(encoding="utf-8")
-        out = dst / rel
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(text, encoding="utf-8")
-    print("[INFO] Patched esp-wifi-connect with ltvox device_token field")
-
-
 def _configure_build(
     target: str,
     sdkconfig_append: list[str],
@@ -1460,14 +1445,6 @@ def _configure_build(
     if Path("sdkconfig.defaults").exists():
         defaults.append("sdkconfig.defaults")
     defaults.append(fragment.as_posix())
-    _run_idf(
-        f"-DIDF_TARGET={target}",
-        f"-DSDKCONFIG_DEFAULTS={';'.join(defaults)}",
-        f"-DBOARD_NAME={board_name}",
-        "reconfigure",
-        preview=preview,
-    )
-    _patch_wifi_component()
     _run_idf(
         f"-DIDF_TARGET={target}",
         f"-DSDKCONFIG_DEFAULTS={';'.join(defaults)}",
