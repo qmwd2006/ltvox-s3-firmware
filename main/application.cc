@@ -2078,10 +2078,11 @@ bool Application::StartMusicNow(const std::string& url) {
     if (!started) {
         return false;
     }
-    // Do not run wake-word detection during direct PCM music playback:
-    // the playback reference is not fed into AEC in this path, so music can
-    // self-trigger a false wake word and interrupt/restart playback.
-    audio_service_.EnableWakeWordDetection(false);
+    // Keep wake-word detection active during music so "你好小智" can interrupt
+    // playback and start a new dialog.
+    if (GetDeviceState() == kDeviceStateIdle) {
+        audio_service_.EnableWakeWordDetection(audio_service_.IsAfeWakeWord());
+    }
     ESP_LOGI(TAG, "Music playback started, id=%lu, index=%d, total=%u (wake word kept: %d)",
              static_cast<unsigned long>(playback_id), music_index_,
              static_cast<unsigned>(music_queue_.size()),
