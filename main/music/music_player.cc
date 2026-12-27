@@ -9,6 +9,7 @@
 #include <esp_log.h>
 
 #include "board.h"
+#include "settings.h"
 #include "esp_ae_rate_cvt.h"
 #include "esp_audio_dec_default.h"
 #include "esp_audio_dec_reg.h"
@@ -510,6 +511,17 @@ void MusicPlayer::WorkerTask() {
         http->SetHeader("User-Agent", "ESP32-Music-Player/1.0");
         // 部分音源对不带 Referer 的请求返回 403。
         http->SetHeader("Referer", "https://www.kuwo.cn/");
+        // ltvox media API requires device authentication.
+        Settings ltvox_settings("ltvox", false);
+        std::string ltvox_token = ltvox_settings.GetString("device_token");
+        std::string ltvox_device = ltvox_settings.GetString("device_id");
+        if (ltvox_device.empty()) {
+            ltvox_device = "waveshare-s3-audio-01";
+        }
+        http->SetHeader("X-Device-Id", ltvox_device);
+        if (!ltvox_token.empty()) {
+            http->SetHeader("Authorization", "Bearer " + ltvox_token);
+        }
         auto opened = http->Open("GET", audio_url);
         if (opened) {
             auto status = http->GetStatusCode();
