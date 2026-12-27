@@ -27,6 +27,7 @@ protected:
 private:
     bool UploadVoice();
     bool SyncTimeOnline();
+    bool PlayFromCatalog(const std::string& track_id, const std::string& fallback_url);
     void PlayWavUrl(const std::string& url);
     void PlayWavBytes(const std::vector<uint8_t>& bytes);
 
