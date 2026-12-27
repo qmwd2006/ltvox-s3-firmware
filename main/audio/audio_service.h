@@ -218,6 +218,8 @@ private:
     std::chrono::steady_clock::time_point last_input_time_;
     std::chrono::steady_clock::time_point last_output_time_;
 
+    void EnableOutputWithAntiPop();
+    void DisableOutputWithAntiPop();
     void AudioInputTask();
     void AudioOutputTask();
     void OpusCodecTask();

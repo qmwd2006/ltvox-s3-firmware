@@ -61,7 +61,7 @@ private:
         vTaskDelay(pdMS_TO_TICKS(10));
         ret = esp_io_expander_set_level(io_expander, IO_EXPANDER_PIN_NUM_0 | IO_EXPANDER_PIN_NUM_1, 1);                                // 复位 LCD 与 TouchPad
         ESP_ERROR_CHECK(ret);
-        ret = esp_io_expander_set_level(io_expander, IO_EXPANDER_PIN_NUM_8, 1);                                                         // 启用喇叭功放
+        ret = esp_io_expander_set_level(io_expander, IO_EXPANDER_PIN_NUM_8, 0);                                                         // 上电先静音功放，待 DAC 空闲输出后再开启
         ret = esp_io_expander_set_level(io_expander, IO_EXPANDER_PIN_NUM_5, false);                                                     // 复位摄像头
         vTaskDelay(pdMS_TO_TICKS(5));
         ret = esp_io_expander_set_level(io_expander, IO_EXPANDER_PIN_NUM_6, true); 
@@ -218,6 +218,12 @@ public:
         // 充电 IC 的 STAT 脚驱动，不受固件控制（充满/充电时常亮属正常）。
         static CircularStrip led(BUILTIN_LED_GPIO, 7);
         return &led;
+    }
+
+    virtual void SetSpeakerAmp(bool enable) override {
+        if (io_expander) {
+            esp_io_expander_set_level(io_expander, IO_EXPANDER_PIN_NUM_8, enable ? 1 : 0);
+        }
     }
 
     virtual AudioCodec* GetAudioCodec() override {

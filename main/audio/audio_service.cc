@@ -323,6 +323,21 @@ void AudioService::AudioInputTask() {
     ESP_LOGW(TAG, "Audio input task stopped");
 }
 
+void AudioService::EnableOutputWithAntiPop() {
+    if (!codec_->output_enabled()) {
+        codec_->EnableOutput(true);
+        // Prime DAC/I2S with short silence before connecting speaker PA.
+        std::vector<int16_t> silence(480, 0);
+        codec_->OutputData(silence);
+        Board::GetInstance().SetSpeakerAmp(true);
+    }
+}
+
+void AudioService::DisableOutputWithAntiPop() {
+    Board::GetInstance().SetSpeakerAmp(false);
+    codec_->EnableOutput(false);
+}
+
 void AudioService::AudioOutputTask() {
     while (true) {
         std::unique_lock<std::mutex> lock(audio_queue_mutex_);
@@ -353,7 +368,7 @@ void AudioService::AudioOutputTask() {
         if (!codec_->output_enabled()) {
             esp_timer_stop(audio_power_timer_);
             esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
-            codec_->EnableOutput(true);
+            EnableOutputWithAntiPop();
         }
 
         if (task.playback_id != 0 && callbacks_.on_playback_progress) {
@@ -830,7 +845,7 @@ void AudioService::PlaySound(const std::string_view& ogg) {
     if (!codec_->output_enabled()) {
         esp_timer_stop(audio_power_timer_);
         esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
-        codec_->EnableOutput(true);
+        EnableOutputWithAntiPop();
     }
 
     const auto* buf = reinterpret_cast<const uint8_t*>(ogg.data());
@@ -909,7 +924,7 @@ void AudioService::CheckAndUpdateAudioPowerState() {
     if (output_elapsed > AUDIO_POWER_TIMEOUT_MS && codec_->output_enabled()) {
         // Keep TX clock when duplex RX is active; otherwise RX may stall on some boards.
         if (!(codec_->duplex() && codec_->input_enabled())) {
-            codec_->EnableOutput(false);
+            DisableOutputWithAntiPop();
         }
     }
     if (!codec_->input_enabled() && !codec_->output_enabled()) {
