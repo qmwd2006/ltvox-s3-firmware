@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -65,3 +65,48 @@ jobs:
             build/xiaozhi.bin
           if-no-files-found: error
           retention-days: 30
+
+      - name: Package release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd build
+            python3 -m zipfile -c ../xiaozhi-music-esp32-s3-audio-board.zip merged-binary.bin xiaozhi.bin
+          )
+          cp build/xiaozhi.bin xiaozhi-music-esp32-s3-audio-board.bin
+          ls -lh xiaozhi-music-esp32-s3-audio-board.zip xiaozhi-music-esp32-s3-audio-board.bin
+
+      - name: Create release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: v0.1.0-xiaozhi-build${{ github.run_id }}
+          release_name: xiaozhi-music-esp32-s3-audio-board v0.1.0
+          body: |
+            xiaozhi adaptation firmware with ltvox protocol, raw PCM WAV voice uplink,
+            TTS WAV playback, MP3 music playback and progress reporting.
+          draft: false
+          prerelease: false
+
+      - name: Upload release zip
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outptus.upload_url }}
+          asset_path: ./xiaozhi-music-esp32-s3-audio-board.zip
+          asset_name: xiaozhi-music-esp32-s3-audio-board.zip
+          asset_content_type: application/zip
+
+      - name: Upload release app image
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outptus.upload_url }}
+          asset_path: ./xiaozhi-music-esp32-s3-audio-board.bin
+          asset_name: xiaozhi-music-esp32-s3-audio-board.bin
+          asset_content_type: application/octet-stream
