@@ -46,11 +46,15 @@ static bool valid_token(const char* token) {
 }
 
 static bool form_value(const char* body, const char* name, char* out, size_t out_size) {
-    const size_t name_len = strln(name);
+    size_t name_len = 0;
+    while (name[name_len]) ++name_len;
     size_t pos = 0;
     while (body[pos]) {
-        if ((pos == 0 || body[pos - 1] == '&') && strncmp(body + pos, name, name_len) == 0 &&
-            body[pos + name_len] == '=') {
+        bool match = (pos == 0 || body[pos - 1] == '&');
+        for (size_t i = 0; match && i < name_len; ++i) {
+            if (body[pos + i] != name[i]) match = false;
+        }
+        if (match && body[pos + name_len] == '=') {
             size_t src = pos + name_len + 1;
             size_t dst = 0;
             while (body[src] && body[src] != '&' && body[src] != '\r' && body[src] != '\n' &&
