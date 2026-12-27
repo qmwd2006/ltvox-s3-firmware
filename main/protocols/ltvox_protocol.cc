@@ -3,6 +3,7 @@
 #include "board.h"
 #include "application.h"
 #include "settings.h"
+#include "system_info.h"
 #include <http.h>
 #include <cJSON.h>
 #include <esp_log.h>
@@ -28,13 +29,36 @@ static std::string ltvox_media_url(const std::string& raw) {
 #define CONFIG_LTVOX_DEVICE_ID "waveshare-s3-audio-01"
 #endif
 
+static std::string ltvox_mac_device_id() {
+    std::string mac = SystemInfo::GetMacAddress();
+    std::string hex;
+    for (size_t i = 0; i < mac.size(); ++i) {
+        const char ch = mac[i];
+        if (ch >= '0' && ch <= '9') {
+            hex.push(ch);
+        } else if (ch >= 'a' && ch <= 'f') {
+            hex.push(ch);
+        } else if (ch >= 'A' && ch <= 'F') {
+            hex.push(static_cast<char>(ch - 'A' + 'a'));
+        }
+    }
+    if (hex.size() >= 4) {
+        std::string id("waveshare-s3-audio-");
+        for (size_t i = hex.size() - 4; i < hex.size(); ++i) {
+            id.push(hex[i]);
+        }
+        return id;
+    }
+    return std::string(CONFIG_LTVOX_DEVICE_ID);
+}
+
 LtvoxProtocol::LtvoxProtocol() {
     server_url_ = CONFIG_LTVOX_SERVER_URL;
     Settings settings("ltvox", false);
     token_ = settings.GetString("device_token");
     device_id_ = settings.GetString("device_id");
     if (device_id_.empty()) {
-        device_id_ = CONFIG_LTVOX_DEVICE_ID;
+        device_id_ = ltvox_mac_device_id();
     }
     session_id_ = device_id_;
     server_sample_rate_ = 16000;
