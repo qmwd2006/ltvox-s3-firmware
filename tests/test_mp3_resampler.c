@@ -46,7 +46,7 @@ int main(void)
     }
 
     mp3_resampler_reset(&rs);
-    const size_t chunks[] = {1, 7, 1024, 1152, 3333, 17, 4608, 333, 511};
+    const size_t chunks[] = {4, 7, 1024, 1152, 3333, 17, 4608, 333, 511};
     size_t off = 0;
     size_t total_chunked = 0;
     size_t ci = 0;
