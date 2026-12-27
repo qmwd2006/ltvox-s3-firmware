@@ -18,6 +18,7 @@ public:
     }
     void OnPlaybackProgress(uint32_t playback_id, uint32_t position_ms) override;
     void OnVadStateChange(bool speaking) override;
+    void SendOffline() override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
 
 protected:
@@ -25,6 +26,7 @@ protected:
 
 private:
     bool UploadVoice();
+    bool SyncTimeOnline();
     void PlayWavUrl(const std::string& url);
     void PlayWavBytes(const std::vector<uint8_t>& bytes);
 

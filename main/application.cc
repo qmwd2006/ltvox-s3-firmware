@@ -2386,6 +2386,8 @@ void Application::Reboot() {
     if (GetDeviceState() == kDeviceStateNotifying) {
         StopNotification();
     }
+    // Report offline before tearing down the network/audio channel.
+    if (protocol_) protocol_->SendOffline();
     // Disconnect the audio channel
     if (protocol_ && protocol_->IsAudioChannelOpened()) {
         protocol_->CloseAudioChannel();

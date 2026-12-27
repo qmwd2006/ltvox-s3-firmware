@@ -37,6 +37,7 @@ bool LtvoxProtocol::Start() {
     }
     ESP_LOGI(TAG, "Ltvox protocol started, device_id=%s token=%s", device_id_.c_str(),
              token_.empty() ? "missing" : "set");
+    Application::GetInstance().Schedule([this]() { SyncTimeOnline(); });
     return true;
 }
 
@@ -483,4 +484,60 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
                      static_cast<unsigned>(speech_samples_));
         }
     }
+}
+
+bool LtvoxProtocol::SyncTimeOnline() {
+    auto network = Board::GetInstance().GetNetwork();
+    if (!network || token_.empty()) return false;
+    auto http = network->CreateHttp(0);
+    http->SetTimeout(8000);
+    http->SetHeader("Authorization", "Bearer " + token_);
+    http->SetHeader("X-Device-Id", device_id_);
+    http->SetHeader("Content-Type", "application/json");
+    http->SetContent(std::string("{}"));
+    if (auto opened = http->Open("POST", server_url_ + "/api/device/online"); !opened) {
+        ESP_LOGE(TAG, "online open failed");
+        return false;
+    }
+    auto status = http->GetStatusCode();
+    if (!status || *status != 200) {
+        ESP_LOGE(TAG, "online status failed: %d", status ? *status : 0);
+        http->Close();
+        return false;
+    }
+    std::string body = http->ReadAll();
+    http->Close();
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (!root) return false;
+    auto ts = cJSON_GetObjectItem(root, "timestamp_ms");
+    bool ok = false;
+    if (cJSON_IsNumber(ts)) {
+        const double ts_ms = ts->valuedouble;
+        struct timeval tv;
+        tv.tv_sec = (time_t)(ts_ms / 1000.0);
+        tv.tv_usec = (suseconds_t)((long long)ts_ms % 1000) * 1000;
+        settimeofday(&tv, NULL);
+        ok = true;
+        ESP_LOGI(TAG, "time synced via online timestamp=%.0f", ts_ms);
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+void LtvoxProtocol::SendOffline() {
+    if (token_.empty()) return;
+    auto network = Board::GetInstance().GetNetwork();
+    if (!network) return;
+    auto http = network->CreateHttp(0);
+    http->SetTimeout(3000);
+    http->SetHeader("Authorization", "Bearer " + token_);
+    http->SetHeader("X-Device-Id", device_id_);
+    http->SetHeader("Content-Type", "application/json");
+    http->SetContent(std::string("{}"));
+    if (auto opened = http->Open("POST", server_url_ + "/api/device/offline"); opened) {
+        auto status = http->GetStatusCode();
+        if (status && *status == 200) http->ReadAll();
+        http->Close();
+    }
+    ESP_LOGI(TAG, "offline reported");
 }
