@@ -226,17 +226,13 @@ bool LtvoxProtocol::UploadVoice() {
     auto pstate = cJSON_GetObjectItem(root, "state");
     if (pstate && cJSON_IsObject(pstate)) {
         auto sv = cJSON_GetObjectItem(pstate, "volume");
-        auto sm = cJSON_GetObjectItem(pstate, "muted");
         if (cJSON_IsNumber(sv)) {
             int vol = sv->valueint;
             if (vol < 0) vol = 0;
             if (vol > 100) vol = 100;
             last_volume_ = vol;
+            Board::GetInstance().GetAudioCodec()->SetOutputVolume(vol);
         }
-        if (cJSON_IsBool(sm)) {
-            muted_ = cJSON_IsTrue(sm);
-        }
-        Board::GetInstance().GetAudioCodec()->SetOutputVolume(muted_ ? 0 : last_volume_);
     }
     bool music_started = false;
     auto command = cJSON_GetObjectItem(root, "player_command");
@@ -292,17 +288,9 @@ bool LtvoxProtocol::UploadVoice() {
                     if (vol < 0) vol = 0;
                     if (vol > 100) vol = 100;
                     last_volume_ = vol;
-                    if (!muted_) Board::GetInstance().GetAudioCodec()->SetOutputVolume(vol);
+                    Board::GetInstance().GetAudioCodec()->SetOutputVolume(vol);
                     ESP_LOGI(TAG, "ltvox set volume=%d", vol);
                 }
-            } else if (k == "mute") {
-                muted_ = true;
-                Board::GetInstance().GetAudioCodec()->SetOutputVolume(0);
-                ESP_LOGI(TAG, "ltvox muted");
-            } else if (k == "unmute") {
-                muted_ = false;
-                Board::GetInstance().GetAudioCodec()->SetOutputVolume(last_volume_);
-                ESP_LOGI(TAG, "ltvox unmuted volume=%d", last_volume_);
             } else {
                 ESP_LOGI(TAG, "ltvox player command: %s", k.c_str());
             }
