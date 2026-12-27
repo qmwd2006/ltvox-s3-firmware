@@ -68,6 +68,9 @@ public:
     virtual void OnVadStateChange(bool speaking) {}
     virtual void SendOffline() {}
     virtual bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) = 0;
+    virtual bool CheckFirmware(std::string& url, std::string& version) {
+        (void)url; (void)version; return false;
+    }
     virtual void SendWakeWordDetected(const std::string& wake_word);
     virtual void SendStartListening(ListeningMode mode);
     virtual void SendStopListening();
