@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <esp_log.h>
+#include <esp_heap_caps.h>
 
 #include "board.h"
 #include "settings.h"
@@ -23,6 +24,7 @@
 namespace {
 constexpr int kHttpTimeoutMs = 10000;
 constexpr size_t kHttpReadBufferSize = 2048;
+constexpr size_t kPrefetchBytes = 256 * 1024;
 constexpr uint32_t kMusicTaskStackSize = 8192;
 constexpr UBaseType_t kMusicTaskPriority = 2;
 // 解码输出缓冲：MP3 单帧最大约 1152 samples * 2 声道 * 2 字节
@@ -760,6 +762,40 @@ void MusicPlayer::WorkerTask() {
                             }
                         }
                     };
+
+                    // Prefetch initial MP3 bytes into PSRAM before decoding so
+                    // the playback queue is not starved by network jitter.
+                    {
+                        uint8_t* pre = static_cast<uint8_t*>(heap_caps_malloc(
+                            kPrefetchBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+                        size_t pre_len = 0;
+                        if (pre) {
+                            while (pre_len < kPrefetchBytes && !IsCancelled(playback_id)) {
+                                auto r = http->Read(reinterpret_cast<char*>(pre) + pre_len,
+                                                    kPrefetchBytes - pre_len);
+                                if (!r) break;
+                                if (*r == 0) break;
+                                pre_len += *r;
+                            }
+                            ESP_LOGI(TAG, "MP3 prefetch %u bytes (PSRAM)",
+                                     static_cast<unsigned>(pre_len));
+                            if (pre_len > 0) {
+                                bool need_id3 = false;
+                                {
+                                    std::lock_guard<std::mutex> lock(mutex_);
+                                    need_id3 = !id3_parsed_;
+                                    current_byte_ += static_cast<int64_t>(pre_len);
+                                }
+                                if (need_id3) {
+                                    ParseId3(pre, pre_len);
+                                }
+                                process_input(pre, pre_len, false);
+                            }
+                            heap_caps_free(pre);
+                        } else {
+                            ESP_LOGE(TAG, "MP3 prefetch PSRAM alloc failed");
+                        }
+                    }
 
                     while (!IsCancelled(playback_id)) {
                         // 暂停时阻塞在这里，不读取也不推帧。
