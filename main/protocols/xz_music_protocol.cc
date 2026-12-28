@@ -150,9 +150,43 @@ static int16_t xz_music_ulaw_decode(uint8_t ulaw) {
     return static_cast<int16_t>(neg ? -mag : mag);
 }
 
+// Simple speech AGC: normalize each frame toward peak 7000 before the fixed x4
+// u-law encoder gain, reducing quiet-speech loss and input clipping.
+static int32_t g_xz_music_agc_gain_q10 = 1024;
+static uint32_t g_xz_music_agc_clipped = 0;
+static int32_t g_xz_music_agc_peak = 0;
+
+static void xz_music_agc_reset() {
+    g_xz_music_agc_gain_q10 = 1024;
+    g_xz_music_agc_clipped = 0;
+    g_xz_music_agc_peak = 0;
+}
+
 static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t n) {
+    int32_t frame_peak = 0;
     for (size_t i = 0; i < n; ++i) {
-        out.push_back(static_cast<char>(xz_music_ulaw_encode(pcm[i])));
+        const int32_t v = pcm[i] < 0 ? -static_cast<int32_t>(pcm[i]) : static_cast<int32_t>(pcm[i]);
+        if (v > frame_peak) frame_peak = v;
+    }
+    if (frame_peak > g_xz_music_agc_peak) g_xz_music_agc_peak = frame_peak;
+    int32_t target_gain = frame_peak > 600 ? (7000 << 10) / frame_peak : 4096;
+    if (target_gain < 512) target_gain = 512;
+    if (target_gain > 4096) target_gain = 4096;
+    if (target_gain < g_xz_music_agc_gain_q10) {
+        g_xz_music_agc_gain_q10 = (g_xz_music_agc_gain_q10 * 3 + target_gain) / 4;
+    } else {
+        g_xz_music_agc_gain_q10 = (g_xz_music_agc_gain_q10 * 31 + target_gain) / 32;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        int32_t v = (static_cast<int32_t>(pcm[i]) * g_xz_music_agc_gain_q10) >> 10;
+        if (v > 8191) {
+            v = 8191;
+            ++g_xz_music_agc_clipped;
+        } else if (v < -8191) {
+            v = -8191;
+            ++g_xz_music_agc_clipped;
+        }
+        out.push_back(static_cast<char>(xz_music_ulaw_encode(static_cast<int16_t>(v))));
     }
 }
 
@@ -260,6 +294,7 @@ bool XzMusicProtocol::SendText(const std::string& text) {
             vad_end_samples_ = 0;
             speech_samples_ = 0;
             silence_samples_ = 0;
+            xz_music_agc_reset();
             OpenAudioChannel();
         } else if (text.find("\"state\":\"stop\"") != std::string::npos ||
                    text.find("\"type\":\"abort\"") != std::string::npos) {
@@ -302,8 +337,11 @@ bool XzMusicProtocol::UploadVoice() {
         wav.push_back(static_cast<char>((s >> 8) & 0xff));
     }
     const size_t data_len = samples * 2u;
-    ESP_LOGI(TAG, "UploadVoice: %u samples (pcm16, %u bytes)", static_cast<unsigned>(samples),
-             static_cast<unsigned>(data_len));
+    ESP_LOGI(TAG, "UploadVoice: %u samples (pcm16, %u bytes) agc_q10=%d clipped=%u peak=%d",
+             static_cast<unsigned>(samples), static_cast<unsigned>(data_len),
+             static_cast<int>(g_xz_music_agc_gain_q10),
+             static_cast<unsigned>(g_xz_music_agc_clipped),
+             static_cast<int>(g_xz_music_agc_peak));
     uint8_t* p = reinterpret_cast<uint8_t*>(wav.data());
     auto w16 = [p](size_t off, uint16_t v) {
         p[off] = (uint8_t)(v & 0xffu);

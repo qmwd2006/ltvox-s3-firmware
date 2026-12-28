@@ -1137,6 +1137,10 @@ void Application::HandleWakeWordDetectedEvent() {
     ESP_LOGI(TAG, "Wake word detected: %s (state: %d)", wake_word.c_str(), (int)state);
 
     if (state == kDeviceStateIdle) {
+        if (music_player_.IsBusy() && !music_player_.IsPaused()) {
+            ESP_LOGI(TAG, "Wake word detected during music: pause for clean capture");
+            PauseMusic();
+        }
         BeginWakeWordInvoke(wake_word);
     } else if (state == kDeviceStateNotifying) {
         StopNotification();
