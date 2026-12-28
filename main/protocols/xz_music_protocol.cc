@@ -1,4 +1,5 @@
 #include "xz_music_protocol.h"
+#include "ota_error_wav.h"
 
 #include "board.h"
 #include "application.h"
@@ -522,6 +523,59 @@ void XzMusicProtocol::PlayWavUrl(const std::string& raw_url) {
              static_cast<unsigned>(rate), static_cast<unsigned>(channels));
 }
 
+void XzMusicProtocol::PlayLocalWav(const uint8_t* bytes, size_t len) {
+    if (!bytes || len < 44 || std::memcmp(bytes, "RIFF", 4) != 0 ||
+        std::memcmp(bytes + 8, "WAVE", 4) != 0 || !pcm_playback_callback_) {
+        return;
+    }
+    uint16_t channels = 1;
+    uint32_t rate = 16000;
+    size_t data_off = 0;
+    size_t data_len = 0;
+    size_t off = 12;
+    while (off + 8 <= len) {
+        const uint32_t clen = (uint32_t)bytes[off + 4] | ((uint32_t)bytes[off + 5] << 8) |
+                              ((uint32_t)bytes[off + 6] << 16) | ((uint32_t)bytes[off + 7] << 24);
+        if (std::memcmp(bytes + off, "fmt ", 4) == 0 && clen >= 16) {
+            channels = (uint16_t)bytes[off + 10] | ((uint16_t)bytes[off + 11] << 8);
+            rate = (uint32_t)bytes[off + 12] | ((uint32_t)bytes[off + 13] << 8) |
+                   ((uint32_t)bytes[off + 14] << 16) | ((uint32_t)bytes[off + 15] << 24);
+        } else if (std::memcmp(bytes + off, "data", 4) == 0) {
+            data_off = off + 8;
+            data_len = clen;
+            if (data_off + data_len > len) data_len = len - data_off;
+            break;
+        }
+        off += 8 + ((clen + 1) & ~1u);
+    }
+    if (!data_off || !data_len || !rate || !channels) return;
+    const size_t frames = data_len / (2u * channels);
+    std::vector<int16_t> chunk;
+    chunk.reserve(480);
+    uint32_t phase = 0;
+    for (size_t i = 0; i < frames; ++i) {
+        const size_t p = data_off + i * 2u * channels;
+        const int16_t v = (int16_t)((uint16_t)bytes[p] | ((uint16_t)bytes[p + 1] << 8));
+        phase += 24000u;
+        while (phase >= rate) {
+            phase -= rate;
+            chunk.push_back(v);
+            if (chunk.size() >= 480u) {
+                pcm_playback_callback_(std::move(chunk));
+                chunk.clear();
+            }
+        }
+    }
+    if (!chunk.empty()) pcm_playback_callback_(std::move(chunk));
+}
+
+void XzMusicProtocol::PromptOtaUnreachable() {
+    if (ota_unreachable_prompted_) return;
+    ota_unreachable_prompted_ = true;
+    ESP_LOGW(TAG, "OTA address unreachable, play local prompt");
+    PlayLocalWav(kXzMusicOtaErrorWav, kXzMusicOtaErrorWavSize);
+}
+
 void XzMusicProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
     if (bytes.size() < 44 || std::memcmp(bytes.data(), "RIFF", 4) != 0 ||
         std::memcmp(bytes.data() + 8, "WAVE", 4) != 0) {
@@ -704,6 +758,10 @@ bool XzMusicProtocol::CheckFirmware(std::string& url, std::string& version) {
 }
 
 bool XzMusicProtocol::SyncTimeOnline() {
+    if (server_url_.empty()) {
+        PromptOtaUnreachable();
+        return false;
+    }
     auto network = Board::GetInstance().GetNetwork();
     if (!network || token_.empty()) return false;
     auto http = network->CreateHttp(0);
@@ -713,7 +771,8 @@ bool XzMusicProtocol::SyncTimeOnline() {
     http->SetHeader("Content-Type", "application/json");
     http->SetContent(std::string("{}"));
     if (auto opened = http->Open("POST", server_url_ + "/api/device/online"); !opened) {
-        ESP_LOGE(TAG, "online open failed");
+        ESP_LOGE(TAG, "online open failed: %s", opened.error().ToString().c_str());
+        PromptOtaUnreachable();
         return false;
     }
     auto status = http->GetStatusCode();

@@ -31,6 +31,8 @@ private:
     bool PlayFromCatalog(const std::string& track_id, const std::string& fallback_url);
     void PlayWavUrl(const std::string& url);
     void PlayWavBytes(const std::vector<uint8_t>& bytes);
+    void PlayLocalWav(const uint8_t* bytes, size_t len);
+    void PromptOtaUnreachable();
 
     std::string server_url_;
     std::string device_id_;
@@ -48,6 +50,7 @@ private:
     std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
     uint32_t last_progress_seconds_ = 0;
     int last_volume_ = 60;
+    bool ota_unreachable_prompted_ = false;
 };
 
 #endif  // XZ_MUSIC_PROTOCOL_H
