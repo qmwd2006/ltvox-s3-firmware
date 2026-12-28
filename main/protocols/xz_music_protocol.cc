@@ -99,10 +99,11 @@ std::string xz_music_auth_device_id() {
     return device_id;
 }
 
-// Dynamic single-upload voice endpoint parameters (16 kHz mono, u-law 8-bit).
-static constexpr size_t kXzMusicMaxUploadSamples = 48000u;      // 3.0 s absolute max
-static constexpr size_t kXzMusicPreRollSamples = 4000u;         // 0.25 s pre-roll
-static constexpr size_t kXzMusicTrailingSilenceSamples = 8000u; // 0.5 s trailing silence
+// Dynamic single-upload voice endpoint parameters (16 kHz mono, captured as u-law,
+// uploaded as PCM16 for better ASR accuracy).
+static constexpr size_t kXzMusicMaxUploadSamples = 96000u;      // 6.0 s absolute max
+static constexpr size_t kXzMusicPreRollSamples = 6400u;         // 0.4 s pre-roll
+static constexpr size_t kXzMusicTrailingSilenceSamples = 11200u; // 0.7 s trailing silence
 static constexpr size_t kXzMusicMinSpeechSamples = 6400u;       // 0.4 s minimum speech
 static constexpr int32_t kXzMusicInputGain = 4;
 
@@ -138,6 +139,15 @@ static uint8_t xz_music_ulaw_encode(int16_t sample) {
     }
     const uint8_t ulaw = static_cast<uint8_t>((~(sign | best)) & 0xff);
     return ulaw;
+}
+
+static int16_t xz_music_ulaw_decode(uint8_t ulaw) {
+    const int32_t code7 = static_cast<int32_t>((~ulaw) & 0x7fu);
+    int32_t mag = xz_music_ulaw_mag(code7);
+    mag = mag / kXzMusicInputGain;
+    if (mag > 32767) mag = 32767;
+    const bool neg = (ulaw & 0x80u) == 0;
+    return static_cast<int16_t>(neg ? -mag : mag);
 }
 
 static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t n) {
@@ -279,17 +289,20 @@ bool XzMusicProtocol::UploadVoice() {
         wav_body_.clear();
         return false;
     }
-    std::string wav = std::move(wav_body_);
+    std::string ulaw = std::move(wav_body_);
     wav_body_.clear();
-    size_t samples = wav.size() - 44u;
+    size_t samples = ulaw.size() - 44u;
     if (samples > kXzMusicMaxUploadSamples) samples = kXzMusicMaxUploadSamples;
-    const size_t data_len = samples;
-    if (wav.size() > 44u + data_len) {
-        // Keep header + bounded payload; this should only happen if a final
-        // chunk crossed the max between two callbacks.
-        wav.resize(44u + data_len);
+    // Decode captured u-law to PCM16 and let ASR see the full-quality waveform.
+    std::string wav;
+    for (uint32_t i = 0; i < 44u; ++i) wav.push_back(0);
+    for (size_t i = 0; i < samples; ++i) {
+        const int16_t s = xz_music_ulaw_decode(static_cast<uint8_t>(ulaw[44u + i]));
+        wav.push_back(static_cast<char>(s & 0xff));
+        wav.push_back(static_cast<char>((s >> 8) & 0xff));
     }
-    ESP_LOGI(TAG, "UploadVoice: %u samples (ulaw, %u bytes)", static_cast<unsigned>(samples),
+    const size_t data_len = samples * 2u;
+    ESP_LOGI(TAG, "UploadVoice: %u samples (pcm16, %u bytes)", static_cast<unsigned>(samples),
              static_cast<unsigned>(data_len));
     uint8_t* p = reinterpret_cast<uint8_t*>(wav.data());
     auto w16 = [p](size_t off, uint16_t v) {
@@ -306,12 +319,12 @@ bool XzMusicProtocol::UploadVoice() {
     w32(4, 36u + data_len);
     std::memcpy(p + 8, "WAVEfmt ", 8);
     w32(16, 16);
-    w16(20, 7);        // ITU G.711 u-law
+    w16(20, 1);        // PCM16
     w16(22, 1);        // mono
     w32(24, 16000);    // sample rate
-    w32(28, 8000);     // bytes/sec
-    w16(32, 1);        // block align
-    w16(34, 8);        // bits per sample
+    w32(28, 32000);    // bytes/sec
+    w16(32, 2);        // block align
+    w16(34, 16);       // bits per sample
     std::memcpy(p + 36, "data", 4);
     w32(40, data_len);
 
