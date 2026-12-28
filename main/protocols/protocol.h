@@ -8,7 +8,7 @@
 #include <vector>
 
 struct AudioStreamPacket {
-    // Raw PCM captured for ltvox WAV uplink (mono 16k).
+    // Raw PCM captured for xz_music WAV uplink (mono 16k).
     std::vector<int16_t> pcm;
     int sample_rate = 0;
     int frame_duration = 0;

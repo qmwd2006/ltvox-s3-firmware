@@ -227,7 +227,7 @@ void LvglDisplay::UpdateStatusBar(bool update_all) {
                 SetStatus(time_str);
             }
         } else {
-            // RTC is not network-synced in ltvox mode; show placeholder once per update.
+            // RTC is not network-synced in xz_music mode; show placeholder once per update.
             if (update_all && last_displayed_clock_min_ != -2) {
                 last_displayed_clock_min_ = -2;
                 SetStatus("--:--");

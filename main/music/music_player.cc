@@ -513,16 +513,16 @@ void MusicPlayer::WorkerTask() {
         http->SetHeader("User-Agent", "ESP32-Music-Player/1.0");
         // 部分音源对不带 Referer 的请求返回 403。
         http->SetHeader("Referer", "https://www.kuwo.cn/");
-        // ltvox media API requires device authentication.
-        Settings ltvox_settings("ltvox", false);
-        std::string ltvox_token = ltvox_settings.GetString("device_token");
-        std::string ltvox_device = ltvox_settings.GetString("device_id");
-        if (ltvox_device.empty()) {
-            ltvox_device = "waveshare-s3-audio-01";
+        // xz_music media API requires device authentication.
+        Settings xz_music_settings("xz_music", false);
+        std::string xz_music_token = xz_music_settings.GetString("device_token");
+        std::string xz_music_device = xz_music_settings.GetString("device_id");
+        if (xz_music_device.empty()) {
+            xz_music_device = "waveshare-s3-audio-01";
         }
-        http->SetHeader("X-Device-Id", ltvox_device);
-        if (!ltvox_token.empty()) {
-            http->SetHeader("Authorization", "Bearer " + ltvox_token);
+        http->SetHeader("X-Device-Id", xz_music_device);
+        if (!xz_music_token.empty()) {
+            http->SetHeader("Authorization", "Bearer " + xz_music_token);
         }
         auto opened = http->Open("GET", audio_url);
         if (opened) {

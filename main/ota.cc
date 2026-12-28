@@ -345,10 +345,10 @@ bool Ota::Upgrade(const std::string& firmware_url, std::function<void(int progre
     auto http = network->CreateHttp(0);
     http->SetTimeout(8000);
     {
-        Settings ltvox("ltvox", false);
-        std::string token = ltvox.GetString("device_token");
-        if (token.empty()) token = "ltvox-public-default-device-token";
-        std::string dev_id = ltvox.GetString("device_id");
+        Settings xz_music("xz_music", false);
+        std::string token = xz_music.GetString("device_token");
+        if (token.empty()) token = "xz-music-public-default-device-token";
+        std::string dev_id = xz_music.GetString("device_id");
         if (dev_id.empty()) {
             std::string mac = SystemInfo::GetMacAddress();
             std::string hex;

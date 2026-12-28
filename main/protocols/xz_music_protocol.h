@@ -1,12 +1,12 @@
-#ifndef LTVOX_PROTOCOL_H
-#define LTVOX_PROTOCOL_H
+#ifndef XZ_MUSIC_PROTOCOL_H
+#define XZ_MUSIC_PROTOCOL_H
 
 #include "protocol.h"
 
-class LtvoxProtocol : public Protocol {
+class XzMusicProtocol : public Protocol {
 public:
-    LtvoxProtocol();
-    ~LtvoxProtocol() = default;
+    XzMusicProtocol();
+    ~XzMusicProtocol() = default;
 
     bool Start() override;
     bool OpenAudioChannel() override;
@@ -50,4 +50,4 @@ private:
     int last_volume_ = 60;
 };
 
-#endif  // LTVOX_PROTOCOL_H
+#endif  // XZ_MUSIC_PROTOCOL_H

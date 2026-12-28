@@ -1,4 +1,4 @@
-#include "ltvox_protocol.h"
+#include "xz_music_protocol.h"
 
 #include "board.h"
 #include "application.h"
@@ -10,29 +10,29 @@
 #include <esp_heap_caps.h>
 #include <cstring>
 
-#define TAG "LtvoxProtocol"
+#define TAG "XzMusicProtocol"
 
-#if !defined(CONFIG_LTVOX_MEDIA_URL)
-#define CONFIG_LTVOX_MEDIA_URL "http://192.168.31.178:8080"
+#if !defined(CONFIG_XZ_MUSIC_MEDIA_URL)
+#define CONFIG_XZ_MUSIC_MEDIA_URL "http://192.168.31.178:8080"
 #endif
-static std::string ltvox_media_url(const std::string& raw) {
+static std::string xz_music_media_url(const std::string& raw) {
     if (!raw.empty() && raw[0] == '/') {
-        return std::string(CONFIG_LTVOX_MEDIA_URL) + raw;
+        return std::string(CONFIG_XZ_MUSIC_MEDIA_URL) + raw;
     }
     return raw;
 }
 
-#if !defined(CONFIG_LTVOX_SERVER_URL)
-#define CONFIG_LTVOX_SERVER_URL "http://192.168.31.178:8080"
+#if !defined(CONFIG_XZ_MUSIC_SERVER_URL)
+#define CONFIG_XZ_MUSIC_SERVER_URL "http://192.168.31.178:8080"
 #endif
-#if !defined(CONFIG_LTVOX_DEVICE_ID)
-#define CONFIG_LTVOX_DEVICE_ID "waveshare-s3-audio-01"
+#if !defined(CONFIG_XZ_MUSIC_DEVICE_ID)
+#define CONFIG_XZ_MUSIC_DEVICE_ID "waveshare-s3-audio-01"
 #endif
-#if !defined(CONFIG_LTVOX_DEFAULT_DEVICE_TOKEN)
-#define CONFIG_LTVOX_DEFAULT_DEVICE_TOKEN "ltvox-public-default-device-token"
+#if !defined(CONFIG_XZ_MUSIC_DEFAULT_DEVICE_TOKEN)
+#define CONFIG_XZ_MUSIC_DEFAULT_DEVICE_TOKEN "xz-music-public-default-device-token"
 #endif
 
-static std::string ltvox_mac_device_id() {
+static std::string xz_music_mac_device_id() {
     std::string mac = SystemInfo::GetMacAddress();
     std::string hex;
     for (size_t i = 0; i < mac.size(); ++i) {
@@ -52,25 +52,25 @@ static std::string ltvox_mac_device_id() {
         }
         return id;
     }
-    return std::string(CONFIG_LTVOX_DEVICE_ID);
+    return std::string(CONFIG_XZ_MUSIC_DEVICE_ID);
 }
 
 // Dynamic single-upload voice endpoint parameters (16 kHz mono, u-law 8-bit).
-static constexpr size_t kLtvoxMaxUploadSamples = 48000u;      // 3.0 s absolute max
-static constexpr size_t kLtvoxPreRollSamples = 4000u;         // 0.25 s pre-roll
-static constexpr size_t kLtvoxTrailingSilenceSamples = 8000u; // 0.5 s trailing silence
-static constexpr size_t kLtvoxMinSpeechSamples = 6400u;       // 0.4 s minimum speech
-static constexpr int32_t kLtvoxInputGain = 4;
+static constexpr size_t kXzMusicMaxUploadSamples = 48000u;      // 3.0 s absolute max
+static constexpr size_t kXzMusicPreRollSamples = 4000u;         // 0.25 s pre-roll
+static constexpr size_t kXzMusicTrailingSilenceSamples = 8000u; // 0.5 s trailing silence
+static constexpr size_t kXzMusicMinSpeechSamples = 6400u;       // 0.4 s minimum speech
+static constexpr int32_t kXzMusicInputGain = 4;
 
-static int32_t ltvox_ulaw_mag(int32_t code7) {
+static int32_t xz_music_ulaw_mag(int32_t code7) {
     const int32_t exp = code7 >> 4;
     const int32_t mant = code7 & 0x0f;
     const int32_t t = (((mant << 3) + 0x84) << exp) - 0x84;
     return t;
 }
 
-static uint8_t ltvox_ulaw_encode(int16_t sample) {
-    int32_t v = static_cast<int32_t>(sample) * kLtvoxInputGain;
+static uint8_t xz_music_ulaw_encode(int16_t sample) {
+    int32_t v = static_cast<int32_t>(sample) * kXzMusicInputGain;
     if (v > 32767) v = 32767;
     if (v < -32768) v = -32768;
     const int32_t sign = v < 0 ? 0x80 : 0;
@@ -80,7 +80,7 @@ static uint8_t ltvox_ulaw_encode(int16_t sample) {
     int32_t hi = 127;
     while (lo < hi) {
         const int32_t mid = (lo + hi) / 2;
-        if (ltvox_ulaw_mag(mid) < mag) {
+        if (xz_music_ulaw_mag(mid) < mag) {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -88,47 +88,47 @@ static uint8_t ltvox_ulaw_encode(int16_t sample) {
     }
     int32_t best = lo;
     if (lo > 0) {
-        const int32_t before = ltvox_ulaw_mag(lo - 1);
-        const int32_t after = ltvox_ulaw_mag(lo);
+        const int32_t before = xz_music_ulaw_mag(lo - 1);
+        const int32_t after = xz_music_ulaw_mag(lo);
         if (mag - before <= after - mag) best = lo - 1;
     }
     const uint8_t ulaw = static_cast<uint8_t>((~(sign | best)) & 0xff);
     return ulaw;
 }
 
-static void ltvox_append_encoded(std::string& out, const int16_t* pcm, size_t n) {
+static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t n) {
     for (size_t i = 0; i < n; ++i) {
-        out.push_back(static_cast<char>(ltvox_ulaw_encode(pcm[i])));
+        out.push_back(static_cast<char>(xz_music_ulaw_encode(pcm[i])));
     }
 }
 
-LtvoxProtocol::LtvoxProtocol() {
-    server_url_ = CONFIG_LTVOX_SERVER_URL;
-    Settings settings("ltvox", false);
+XzMusicProtocol::XzMusicProtocol() {
+    server_url_ = CONFIG_XZ_MUSIC_SERVER_URL;
+    Settings settings("xz_music", false);
     token_ = settings.GetString("device_token");
     if (token_.empty()) {
-        token_ = CONFIG_LTVOX_DEFAULT_DEVICE_TOKEN;
+        token_ = CONFIG_XZ_MUSIC_DEFAULT_DEVICE_TOKEN;
     }
     device_id_ = settings.GetString("device_id");
     if (device_id_.empty()) {
-        device_id_ = ltvox_mac_device_id();
+        device_id_ = xz_music_mac_device_id();
     }
     session_id_ = device_id_;
     server_sample_rate_ = 16000;
     server_frame_duration_ = 60;
 }
 
-bool LtvoxProtocol::Start() {
+bool XzMusicProtocol::Start() {
     if (on_connected_) {
         on_connected_();
     }
-    ESP_LOGI(TAG, "Ltvox protocol started, device_id=%s token=%s", device_id_.c_str(),
+    ESP_LOGI(TAG, "XzMusic protocol started, device_id=%s token=%s", device_id_.c_str(),
              token_.empty() ? "missing" : "set");
     Application::GetInstance().Schedule([this]() { SyncTimeOnline(); });
     return true;
 }
 
-bool LtvoxProtocol::OpenAudioChannel() {
+bool XzMusicProtocol::OpenAudioChannel() {
     channel_open_ = true;
     if (on_audio_channel_opened_) {
         on_audio_channel_opened_();
@@ -136,7 +136,7 @@ bool LtvoxProtocol::OpenAudioChannel() {
     return true;
 }
 
-void LtvoxProtocol::CloseAudioChannel(bool send_goodbye) {
+void XzMusicProtocol::CloseAudioChannel(bool send_goodbye) {
     if (channel_open_ && send_goodbye) {
         SendText("{\"type\":\"listen\",\"state\":\"stop\"}");
     }
@@ -146,7 +146,7 @@ void LtvoxProtocol::CloseAudioChannel(bool send_goodbye) {
     }
 }
 
-bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
+bool XzMusicProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     if (!packe) return true;
     if (!capturing_ || packe->pcm.empty()) return true;
     const int16_t* data = packe->pcm.data();
@@ -155,20 +155,20 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         // Keep the newest pre-roll losslessly; speech data is never dropped
         // once vad_started_ is set.
         for (size_t i = 0; i < n; ++i) {
-            preroll_.push_back(ltvox_ulaw_encode(data[i]));
+            preroll_.push_back(xz_music_ulaw_encode(data[i]));
         }
-        if (preroll_.size() > kLtvoxPreRollSamples) {
-            const size_t drop = preroll_.size() - kLtvoxPreRollSamples;
+        if (preroll_.size() > kXzMusicPreRollSamples) {
+            const size_t drop = preroll_.size() - kXzMusicPreRollSamples;
             preroll_.erase(preroll_.begin(), preroll_.begin() + drop);
         }
         return true;
     }
-    ltvox_append_encoded(wav_body_, data, n);
+    xz_music_append_encoded(wav_body_, data, n);
     speech_samples_ += n;
     if (vad_end_pending_) {
         vad_end_samples_ += n;
     }
-    if (speech_samples_ >= kLtvoxMaxUploadSamples) {
+    if (speech_samples_ >= kXzMusicMaxUploadSamples) {
         vad_started_ = false;
         vad_end_pending_ = false;
         capturing_ = false;
@@ -176,10 +176,10 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         Application::GetInstance().StopListening();
         return true;
     }
-    if (vad_end_pending_ && vad_end_samples_ >= kLtvoxTrailingSilenceSamples) {
+    if (vad_end_pending_ && vad_end_samples_ >= kXzMusicTrailingSilenceSamples) {
         vad_end_pending_ = false;
         vad_started_ = false;
-        if (vad_end_speech_ >= kLtvoxMinSpeechSamples) {
+        if (vad_end_speech_ >= kXzMusicMinSpeechSamples) {
             ESP_LOGI(TAG, "VAD speaking end: stop listening speech=%u pcm=%u",
                      static_cast<unsigned>(vad_end_speech_),
                      static_cast<unsigned>(wav_body_.size() - 44u));
@@ -198,7 +198,7 @@ bool LtvoxProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     return true;
 }
 
-bool LtvoxProtocol::SendText(const std::string& text) {
+bool XzMusicProtocol::SendText(const std::string& text) {
     ESP_LOGI(TAG, "SendText: %s", text.c_str());
     if (text.find("listen") != std::string::npos) {
         if (text.find("\"state\":\"start\"") != std::string::npos ||
@@ -231,21 +231,21 @@ bool LtvoxProtocol::SendText(const std::string& text) {
     return true;
 }
 
-bool LtvoxProtocol::UploadVoice() {
+bool XzMusicProtocol::UploadVoice() {
     if (wav_body_.size() <= 44u) {
         wav_body_.clear();
         ESP_LOGW(TAG, "UploadVoice skipped: empty");
         return false;
     }
     if (token_.empty()) {
-        SetError("ltvox token missing in NVS");
+        SetError("xz_music token missing in NVS");
         wav_body_.clear();
         return false;
     }
     std::string wav = std::move(wav_body_);
     wav_body_.clear();
     size_t samples = wav.size() - 44u;
-    if (samples > kLtvoxMaxUploadSamples) samples = kLtvoxMaxUploadSamples;
+    if (samples > kXzMusicMaxUploadSamples) samples = kXzMusicMaxUploadSamples;
     const size_t data_len = samples;
     if (wav.size() > 44u + data_len) {
         // Keep header + bounded payload; this should only happen if a final
@@ -280,7 +280,7 @@ bool LtvoxProtocol::UploadVoice() {
 
     auto network = Board::GetInstance().GetNetwork();
     if (!network) {
-        SetError("ltvox network unavailable");
+        SetError("xz_music network unavailable");
         return false;
     }
     auto http = network->CreateHttp(0);
@@ -292,12 +292,12 @@ bool LtvoxProtocol::UploadVoice() {
     http->SetContent(std::move(wav));
     const std::string url = server_url_ + "/api/device/voice";
     if (auto opened = http->Open("POST", url); !opened) {
-        SetError("ltvox voice HTTP open failed", opened.error().ToString());
+        SetError("xz_music voice HTTP open failed", opened.error().ToString());
         return false;
     }
     auto status = http->GetStatusCode();
     if (!status) {
-        SetError("ltvox voice status read failed", status.error().ToString());
+        SetError("xz_music voice status read failed", status.error().ToString());
         return false;
     }
     std::string body = http->ReadAll();
@@ -305,12 +305,12 @@ bool LtvoxProtocol::UploadVoice() {
     ESP_LOGI(TAG, "voice HTTP status=%d body=%s", *status, body.c_str());
     if (*status != 200) {
         ESP_LOGE(TAG, "Voice upload failed: %d %s", *status, body.c_str());
-        SetError("ltvox voice upload failed");
+        SetError("xz_music voice upload failed");
         return false;
     }
     cJSON* root = cJSON_Parse(body.c_str());
     if (!root) {
-        SetError("ltvox voice response JSON invalid");
+        SetError("xz_music voice response JSON invalid");
         return false;
     }
     auto pstate = cJSON_GetObjectItem(root, "state");
@@ -335,7 +335,7 @@ bool LtvoxProtocol::UploadVoice() {
                 auto cmd_url = cJSON_GetObjectItem(command, "url");
                 auto track = cJSON_GetObjectItem(command, "track_id");
                 if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
-                    std::string url(ltvox_media_url(std::string(cmd_url->valuestring)));
+                    std::string url(xz_music_media_url(std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) {
                         title = std::string(track->valuestring);
@@ -353,7 +353,7 @@ bool LtvoxProtocol::UploadVoice() {
                 auto cmd_url = cJSON_GetObjectItem(command, "url");
                 auto track = cJSON_GetObjectItem(command, "track_id");
                 if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
-                    std::string url(ltvox_media_url(std::string(cmd_url->valuestring)));
+                    std::string url(xz_music_media_url(std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) title = std::string(track->valuestring);
                     if (PlayFromCatalog(title, url)) {
@@ -367,7 +367,7 @@ bool LtvoxProtocol::UploadVoice() {
                 }
             } else if (k == "stop" || k == "shutdown") {
                 app.StopMusic();
-                if (k == "shutdown") ESP_LOGI(TAG, "ltvox shutdown: music stopped");
+                if (k == "shutdown") ESP_LOGI(TAG, "xz_music shutdown: music stopped");
             } else if (k == "next") {
                 app.NextMusic();
             } else if (k == "previous") {
@@ -380,10 +380,10 @@ bool LtvoxProtocol::UploadVoice() {
                     if (vol > 100) vol = 100;
                     last_volume_ = vol;
                     Board::GetInstance().GetAudioCodec()->SetOutputVolume(vol);
-                    ESP_LOGI(TAG, "ltvox set volume=%d", vol);
+                    ESP_LOGI(TAG, "xz_music set volume=%d", vol);
                 }
             } else {
-                ESP_LOGI(TAG, "ltvox player command: %s", k.c_str());
+                ESP_LOGI(TAG, "xz_music player command: %s", k.c_str());
             }
         }
     }
@@ -393,15 +393,15 @@ bool LtvoxProtocol::UploadVoice() {
     }
     auto reply_text = cJSON_GetObjectItem(root, "reply_text");
     if (reply_text && cJSON_IsString(reply_text)) {
-        ESP_LOGI(TAG, "ltvox reply: %s", reply_text->valuestring);
+        ESP_LOGI(TAG, "xz_music reply: %s", reply_text->valuestring);
     }
     cJSON_Delete(root);
     return true;
 }
 
-void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
+void XzMusicProtocol::PlayWavUrl(const std::string& raw_url) {
     ESP_LOGI(TAG, "PlayWavUrl buffer: %s", raw_url.c_str());
-    std::string url = ltvox_media_url(raw_url);
+    std::string url = xz_music_media_url(raw_url);
     auto network = Board::GetInstance().GetNetwork();
     if (!network) return;
     auto http = network->CreateHttp(0);
@@ -498,7 +498,7 @@ void LtvoxProtocol::PlayWavUrl(const std::string& raw_url) {
              static_cast<unsigned>(rate), static_cast<unsigned>(channels));
 }
 
-void LtvoxProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
+void XzMusicProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
     if (bytes.size() < 44 || std::memcmp(bytes.data(), "RIFF", 4) != 0 ||
         std::memcmp(bytes.data() + 8, "WAVE", 4) != 0) {
         ESP_LOGE(TAG, "TTS is not RIFF/WAVE");
@@ -558,7 +558,7 @@ void LtvoxProtocol::PlayWavBytes(const std::vector<uint8_t>& bytes) {
     }
 }
 
-void LtvoxProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position_ms) {
+void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position_ms) {
     (void)playback_id;
     if (token_.empty()) {
         return;
@@ -598,7 +598,7 @@ void LtvoxProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position_m
     });
 }
 
-void LtvoxProtocol::OnVadStateChange(bool speaking) {
+void XzMusicProtocol::OnVadStateChange(bool speaking) {
     if (!capturing_) {
         return;
     }
@@ -632,7 +632,7 @@ void LtvoxProtocol::OnVadStateChange(bool speaking) {
     }
 }
 
-bool LtvoxProtocol::CheckFirmware(std::string& url, std::string& version) {
+bool XzMusicProtocol::CheckFirmware(std::string& url, std::string& version) {
     auto network = Board::GetInstance().GetNetwork();
     if (!network || token_.empty()) return false;
     auto http = network->CreateHttp(0);
@@ -667,7 +667,7 @@ bool LtvoxProtocol::CheckFirmware(std::string& url, std::string& version) {
     }
     const std::string new_version(ver->valuestring);
     cJSON_Delete(root);
-    Settings settings("ltvox", false);
+    Settings settings("xz_music", false);
     std::string current = settings.GetString("fota_version");
     if (current.empty()) {
         current = "2.5.3";
@@ -679,7 +679,7 @@ bool LtvoxProtocol::CheckFirmware(std::string& url, std::string& version) {
     return true;
 }
 
-bool LtvoxProtocol::SyncTimeOnline() {
+bool XzMusicProtocol::SyncTimeOnline() {
     auto network = Board::GetInstance().GetNetwork();
     if (!network || token_.empty()) return false;
     auto http = network->CreateHttp(0);
@@ -717,7 +717,7 @@ bool LtvoxProtocol::SyncTimeOnline() {
     return ok;
 }
 
-void LtvoxProtocol::SendOffline() {
+void XzMusicProtocol::SendOffline() {
     if (token_.empty()) return;
     auto network = Board::GetInstance().GetNetwork();
     if (!network) return;
@@ -735,7 +735,7 @@ void LtvoxProtocol::SendOffline() {
     ESP_LOGI(TAG, "offline reported");
 }
 
-bool LtvoxProtocol::PlayFromCatalog(const std::string& track_id, const std::string& fallback_url) {
+bool XzMusicProtocol::PlayFromCatalog(const std::string& track_id, const std::string& fallback_url) {
     (void)fallback_url;
     if (token_.empty()) return false;
     auto network = Board::GetInstance().GetNetwork();
@@ -763,7 +763,7 @@ bool LtvoxProtocol::PlayFromCatalog(const std::string& track_id, const std::stri
         auto a = cJSON_GetObjectItem(item, "artist");
         auto id = cJSON_GetObjectItem(item, "id");
         if (!u || !cJSON_IsString(u) || !u->valuestring[0]) continue;
-        std::string url = ltvox_media_url(std::string(u->valuestring));
+        std::string url = xz_music_media_url(std::string(u->valuestring));
         std::string title;
         if (a && cJSON_IsString(a) && a->valuestring[0]) title = std::string(a->valuestring) + " - ";
         if (t && cJSON_IsString(t)) title += std::string(t->valuestring);

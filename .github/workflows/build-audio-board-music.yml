@@ -1,6 +1,6 @@
-name: Build audio board music firmware
+name: Build xz-music-firmware
 
-# 手动触发：仓库页面 Actions -> Build audio board music firmware -> Run workflow
+# 手动触发：仓库页面 Actions -> Build xz-music-firmware -> Run workflow
 on:
   push:
     branches: [xiaozhi-adapt]
@@ -59,7 +59,7 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
-          name: xiaozhi-music-esp32-s3-audio-board_${{ github.sha }}
+          name: xz-music-firmware_${{ github.sha }}
           path: |
             build/merged-binary.bin
             build/xiaozhi.bin
@@ -72,10 +72,10 @@ jobs:
           set -euo pipefail
           (
             cd build
-            python3 -m zipfile -c ../xiaozhi-music-esp32-s3-audio-board.zip merged-binary.bin xiaozhi.bin
+            python3 -m zipfile -c ../xz-music-firmware.zip merged-binary.bin xiaozhi.bin
           )
-          cp build/xiaozhi.bin xiaozhi-music-esp32-s3-audio-board.bin
-          ls -lh xiaozhi-music-esp32-s3-audio-board.zip xiaozhi-music-esp32-s3-audio-board.bin
+          cp build/xiaozhi.bin xz-music-firmware.bin
+          ls -lh xz-music-firmware.zip xz-music-firmware.bin
 
       - name: Create release
         id: create_release
@@ -83,10 +83,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: v0.1.0-xiaozhi-build${{ github.run_id }}
-          release_name: xiaozhi-music-esp32-s3-audio-board v0.1.0
+          tag_name: v0.1.0-xz-music-firmware-build${{ github.run_id }}
+          release_name: xz-music-firmware v0.1.0
           body: |
-            xiaozhi adaptation firmware with ltvox protocol, raw PCM WAV voice uplink,
+            xiaozhi adaptation firmware with xz_music protocol, raw PCM WAV voice uplink,
             TTS WAV playback, MP3 music playback and progress reporting.
           draft: false
           prerelease: false
@@ -97,8 +97,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./xiaozhi-music-esp32-s3-audio-board.zip
-          asset_name: xiaozhi-music-esp32-s3-audio-board.zip
+          asset_path: ./xz-music-firmware.zip
+          asset_name: xz-music-firmware.zip
           asset_content_type: application/zip
 
       - name: Upload release app image
@@ -107,6 +107,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./xiaozhi-music-esp32-s3-audio-board.bin
-          asset_name: xiaozhi-music-esp32-s3-audio-board.bin
+          asset_path: ./xz-music-firmware.bin
+          asset_name: xz-music-firmware.bin
           asset_content_type: application/octet-stream

@@ -8,7 +8,7 @@
 #include "mcp_server.h"
 #include "mqtt_control.h"
 #include "mqtt_protocol.h"
-#include "ltvox_protocol.h"
+#include "xz_music_protocol.h"
 #include "settings.h"
 #include "system_info.h"
 #include "text_glyph_payload.h"
@@ -450,9 +450,9 @@ void Application::ActivationTask() {
     // Check for new assets version
     CheckAssetsVersion();
 
-    // ltvox mode: old xiaozhi /activate OTA is disabled. Old OTA server
+    // xz_music mode: old xiaozhi /activate OTA is disabled. Old OTA server
     // (192.168.31.236:8080) must not be contacted.
-    ESP_LOGI(TAG, "Ltvox mode: old xiaozhi OTA check skipped");
+    ESP_LOGI(TAG, "XzMusic mode: old xiaozhi OTA check skipped");
 
     // Initialize the protocol
     InitializeProtocol();
@@ -730,8 +730,8 @@ void Application::InitializeProtocol() {
 
     display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
 
-    // ltvox adaptation: HTTP API protocol replaces MQTT/WebSocket.
-    protocol_ = std::make_unique<LtvoxProtocol>();
+    // xz_music adaptation: HTTP API protocol replaces MQTT/WebSocket.
+    protocol_ = std::make_unique<XzMusicProtocol>();
     audio_service_.SetRawPcmUplink(protocol_->UusesRawPcmUplink());
     protocol_->SetPcmPlaybackCallback([this](std::vector<int16_t>&& pcm) {
         // Streamed TTS pushes fast; wait for queue space instead of dropping chunks.
@@ -938,9 +938,9 @@ void Application::InitializeProtocol() {
 
     protocol_->Start();
 
-    // ltvox mode: do not start old xiaozhi ctl_ws / mqtt_control channels.
+    // xz_music mode: do not start old xiaozhi ctl_ws / mqtt_control channels.
     // They connect to the old xiaozhi server and can inject remote commands.
-    ESP_LOGI(TAG, "Ltvox mode: old ctl_ws/mqtt_control disabled");
+    ESP_LOGI(TAG, "XzMusic mode: old ctl_ws/mqtt_control disabled");
 }
 
 void Application::ShowActivationCode(const std::string& code, const std::string& message) {
@@ -2371,7 +2371,7 @@ void Application::SetListeningMode(ListeningMode mode) {
 }
 
 ListeningMode Application::GetDefaultListeningMode() const {
-    // ltvox uses one-shot WAV uploads; never use realtime streaming mode.
+    // xz_music uses one-shot WAV uploads; never use realtime streaming mode.
     return kListeningModeAutoStop;
 }
 
@@ -2445,8 +2445,8 @@ bool Application::UpgradeFirmware(const std::string& url, const std::string& ver
     } else {
         // Upgrade success, reboot immediately
         if (!version.empty()) {
-            Settings ltvox("ltvox", true);
-            ltvox.SetString("fota_version", version);
+            Settings xz_music("xz_music", true);
+            xz_music.SetString("fota_version", version);
         }
         ESP_LOGI(TAG, "Firmware upgrade successful, rebooting...");
         display->SetChatMessage("system", "Upgrade successful, rebooting...");
