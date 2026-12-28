@@ -22,7 +22,7 @@ static std::string xz_music_origin_from_url(const std::string& raw) {
             break;
         }
     }
-    size_t start = (x_end == std::string::npos) ? 0 : scheme_end;
+    size_t start = (x_end == std::string::npos) ? 0 : x_end;
     size_t end = raw.size();
     for (size_t i = start; i < raw.size(); ++i) {
         if (raw[i] == '/' || raw[i] == '?' || raw[i] == '#') {
