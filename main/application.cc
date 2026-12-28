@@ -1795,8 +1795,8 @@ bool Application::SetMusicQueue(const std::string& newline_separated,
         if (start < 0 || start >= n) {
             start = 0;
         }
-        if (GetDeviceState() != kDeviceStateIdle) {
-            // 对话/播报中：停当前曲，待回 Idle 由待播机制从指定曲起播新列表。
+        if (GetDeviceState() != kDeviceStateIdle || !audio_service_.IsPlaybackIdle()) {
+            // 对话/播报/TTS 队列未播完：待 Idle 且 TTS 队列排空后再起播新列表。
             pending_music_url_ = music_queue_[start];
             music_index_ = start;
             ArmPendingMusicRetry();
@@ -1857,10 +1857,10 @@ bool Application::PlayMusicNow(std::string audio_url, std::string title) {
         pending_music_url_.clear();
         // 丢弃旧曲目残留在播放队列里的 PCM，避免串音。
         audio_service_.ResetDecoder();
-        // 唤醒对话期间处于 Speaking 等：记录待播地址，等回到 Idle 再开始。
-        if (GetDeviceState() != kDeviceStateIdle) {
-            ESP_LOGI(TAG, "Music request deferred until idle (state=%d)",
-                     static_cast<int>(GetDeviceState()));
+        // 对话/TTS 播报期间：记录待播地址，等回到 Idle 且 TTS 播完再开始。
+        if (GetDeviceState() != kDeviceStateIdle || !audio_service_.IsPlaybackIdle()) {
+            ESP_LOGI(TAG, "Music request deferred until idle (state=%d, tts_busy=%d)",
+                     static_cast<int>(GetDeviceState()), audio_service_.IsPlaybackIdle() ? 0 : 1);
             pending_music_url_ = std::move(url);
             ArmPendingMusicRetry();
             if (music_player_.IsBusy()) {

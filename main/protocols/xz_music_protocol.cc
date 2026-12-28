@@ -361,7 +361,18 @@ bool XzMusicProtocol::UploadVoice() {
             Board::GetInstance().GetAudioCodec()->SetOutputVolume(vol);
         }
     }
-    bool music_started = false;
+    auto reply_url = cJSON_GetObjectItem(root, "reply_url");
+    bool reply_played = false;
+    auto reply_has_url = [&]() {
+        return !reply_played && reply_url && cJSON_IsString(reply_url) &&
+               reply_url->valuestring[0];
+    };
+    auto play_reply_if_any = [&]() {
+        if (reply_has_url()) {
+            PlayWavUrl(std::string(reply_url->valuestring));
+            reply_played = true;
+        }
+    };
     auto command = cJSON_GetObjectItem(root, "player_command");
     if (command && cJSON_IsObject(command)) {
         auto kind = cJSON_GetObjectItem(command, "type");
@@ -377,11 +388,9 @@ bool XzMusicProtocol::UploadVoice() {
                     if (track && cJSON_IsString(track)) {
                         title = std::string(track->valuestring);
                     }
-                    if (PlayFromCatalog(title, url)) {
-                        music_started = true;
-                    } else {
+                    play_reply_if_any();
+                    if (!PlayFromCatalog(title, url)) {
                         app.PlayMusicNow(std::move(url), std::move(title));
-                        music_started = true;
                     }
                 }
             } else if (k == "pause") {
@@ -393,11 +402,9 @@ bool XzMusicProtocol::UploadVoice() {
                     std::string url(xz_music_media_url(server_url_, std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) title = std::string(track->valuestring);
-                    if (PlayFromCatalog(title, url)) {
-                        music_started = true;
-                    } else {
+                    play_reply_if_any();
+                    if (!PlayFromCatalog(title, url)) {
                         app.PlayMusicNow(std::move(url), std::move(title));
-                        music_started = true;
                     }
                 } else {
                     app.ResumeMusic();
@@ -424,10 +431,7 @@ bool XzMusicProtocol::UploadVoice() {
             }
         }
     }
-    auto reply_url = cJSON_GetObjectItem(root, "reply_url");
-    if (!music_started && reply_url && cJSON_IsString(reply_url) && reply_url->valuestring[0]) {
-        PlayWavUrl(std::string(reply_url->valuestring));
-    }
+    play_reply_if_any();
     auto reply_text = cJSON_GetObjectItem(root, "reply_text");
     if (reply_text && cJSON_IsString(reply_text)) {
         ESP_LOGI(TAG, "xz_music reply: %s", reply_text->valuestring);
