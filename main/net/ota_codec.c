@@ -1,6 +1,6 @@
 #include "ota_codec.h"
 
-uint32_t ltvox_crc32_update(uint32_t crc, const uint8_t *bytes, size_t len)
+uint32_t xz_music_crc32_update(uint32_t crc, const uint8_t *bytes, size_t len)
 {
     if (!bytes) return crc;
     for (size_t i = 0; i < len; i++) {
@@ -13,9 +13,9 @@ uint32_t ltvox_crc32_update(uint32_t crc, const uint8_t *bytes, size_t len)
     return crc;
 }
 
-uint32_t ltvox_crc32(const uint8_t *bytes, size_t len)
+uint32_t xz_music_crc32(const uint8_t *bytes, size_t len)
 {
-    return ltvox_crc32_update(0xffffffffu, bytes, len) ^ 0xffffffffu;
+    return xz_music_crc32_update(0xffffffffu, bytes, len) ^ 0xffffffffu;
 }
 
 static uint32_t version_part(const char *text, size_t len, size_t *pos)
@@ -31,7 +31,7 @@ static uint32_t version_part(const char *text, size_t len, size_t *pos)
     return value;
 }
 
-int ltvox_version_compare(const char *current, const char *target)
+int xz_music_version_compare(const char *current, const char *target)
 {
     if (!current || !target) return 0;
     size_t clen = 0, tlen = 0;

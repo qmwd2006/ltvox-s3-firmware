@@ -8,7 +8,7 @@ set(SOURCES
     "./button_driver/button_driver.c"
     "./rgb_led_driver/rgb_led_driver.c"
     "./net/wifi.c"
-    "./net/ltvox_api.c"
+    "./net/xz_music_api.c"
     "./net/ota.c"
     "./net/token.c"
     "./net/captive.c"

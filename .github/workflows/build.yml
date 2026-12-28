@@ -33,7 +33,7 @@ jobs:
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ltvox-s3-firmware
+          name: xz-music-firmware
           path: |
             build/factory_01.bin
             build/ota_data_initial.bin
@@ -47,10 +47,10 @@ jobs:
         run: |
           set -euo pipefail
           . "$IDF_PATH/export.sh"
-          cp build/factory_01.bin ltvox-s3-firmware.bin
+          cp build/factory_01.bin xz-music-firmware.bin
           (
             cd build
-            python3 -m zipfile -c ../ltvox-s3-firmware.zip factory_01.bin ota_data_initial.bin bootloader/bootloader.bin partition_table/partition-table.bin srmodels/srmodels.bin flasher_args.json
+            python3 -m zipfile -c ../xz-music-firmware.zip factory_01.bin ota_data_initial.bin bootloader/bootloader.bin partition_table/partition-table.bin srmodels/srmodels.bin flasher_args.json
           )
 
       - name: Create release
@@ -60,9 +60,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: v0.1.0-build${{ github.run_id }}
-          release_name: ltvox-s3-firmware v0.1.0
+          release_name: xz-music-firmware v0.1.0
           body: |
-            ltvox-s3-firmware v0.1.0 public tokenless build.
+            xz-music-firmware v0.1.0 public tokenless build.
             Device token is configured through Wi-Fi provisioning custom-data endpoint.
           draft: false
           prerelease: false
@@ -73,8 +73,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./ltvox-s3-firmware.zip
-          asset_name: ltvox-s3-firmware.zip
+          asset_path: ./xz-music-firmware.zip
+          asset_name: xz-music-firmware.zip
           asset_content_type: application/zip
 
       - name: Upload release app image
@@ -83,8 +83,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./ltvox-s3-firmware.bin
-          asset_name: ltvox-s3-firmware.bin
+          asset_path: ./xz-music-firmware.bin
+          asset_name: xz-music-firmware.bin
           asset_content_type: application/octet-stream
 
       - name: Keep only latest release
@@ -92,7 +92,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          repo: qmwd2006/ltvox-s3-firmware
+          repo: qmwd2006/xz-music-firmware
           release-drop: true
           release-keep-count: 0
           release-drop-tag: true
@@ -127,7 +127,7 @@ jobs:
       - name: Upload BLE artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ltvox-s3-firmware-ble
+          name: xz-music-firmware-ble
           path: |
             build-ble/factory_01.bin
             build-ble/ota_data_initial.bin

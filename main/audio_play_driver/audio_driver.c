@@ -132,8 +132,8 @@ static esp_err_t open_stream_client(const char *url, uint32_t start,
     };
     esp_http_client_handle_t client = esp_http_client_init(&http_cfg);
     if (!client) return ESP_ERR_NO_MEM;
-    esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
-    const char *token = ltvox_token();
+    esp_http_client_set_header(client, "X-Device-Id", CONFIG_XZ_MUSIC_DEVICE_ID);
+    const char *token = xz_music_token();
     if (token[0] != '\0') {
         char auth[160];
         snprintf(auth, sizeof(auth), "Bearer %s", token);
@@ -367,7 +367,7 @@ esp_gmf_err_t Audio_Play_Stream(const char *path)
     s_bits = 0;
 
     char url[512];
-    const char *base = CONFIG_LTVOX_SERVER_URL;
+    const char *base = CONFIG_XZ_MUSIC_SERVER_URL;
     if (strncmp(path, "http://", 7) == 0 || strncmp(path, "https://", 8) == 0) {
         strlcpy(url, path, sizeof(url));
     } else {

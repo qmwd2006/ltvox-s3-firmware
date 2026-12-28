@@ -15,18 +15,18 @@
 #include "token.h"
 #include "sdkconfig.h"
 
-static const char *TAG = "ltvox/captive";
+static const char *TAG = "xz_music/captive";
 static httpd_handle_t s_portal_server = NULL;
 
 static const char portal_html[] =
     "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-    "<title>LTVOX 配网</title></head><body>"
-    "<h2>LTVOX 设备配网</h2>"
+    "<title>XZ_MUSIC 配网</title></head><body>"
+    "<h2>XZ_MUSIC 设备配网</h2>"
     "<form method=\"POST\" action=\"/save\">"
     "<p>Wi-Fi 名称 <input name=\"ssid\" maxlength=\"32\" required></p>"
     "<p>Wi-Fi 密码 <input name=\"password\" type=\"password\" maxlength=\"64\"></p>"
     "<p>Device Token <input name=\"token\" maxlength=\"128\"></p>"
-    "<p>PoP <input name=\"pop\" value=\"ltvox1234\" maxlength=\"32\" required></p>"
+    "<p>PoP <input name=\"pop\" value=\"xz_music1234\" maxlength=\"32\" required></p>"
     "<p><input type=\"submit\" value=\"保存并连接\"></p>"
     "</form></body></html>";
 
@@ -62,18 +62,18 @@ static esp_err_t portal_save_handler(httpd_req_t *req)
     char password[65] = {0};
     char token[160] = {0};
     char pop[33] = {0};
-    if (!ltvox_form_value(body, "ssid", ssid, sizeof(ssid)) ||
-        !ltvox_form_value(body, "pop", pop, sizeof(pop)) ||
-        strcmp(pop, CONFIG_LTVOX_PROV_POP) != 0) {
+    if (!xz_music_form_value(body, "ssid", ssid, sizeof(ssid)) ||
+        !xz_music_form_value(body, "pop", pop, sizeof(pop)) ||
+        strcmp(pop, CONFIG_XZ_MUSIC_PROV_POP) != 0) {
         httpd_resp_set_status(req, "403 Forbidden");
         httpd_resp_set_type(req, "text/html; charset=utf-8");
         httpd_resp_sendstr(req, portal_error_html);
         return ESP_OK;
     }
-    ltvox_form_value(body, "password", password, sizeof(password));
-    ltvox_form_value(body, "token", token, sizeof(token));
+    xz_music_form_value(body, "password", password, sizeof(password));
+    xz_music_form_value(body, "token", token, sizeof(token));
 
-    if (token[0] != '\0' && ltvox_token_save(token) != ESP_OK) {
+    if (token[0] != '\0' && xz_music_token_save(token) != ESP_OK) {
         httpd_resp_set_status(req, "400 Bad Request");
         httpd_resp_set_type(req, "text/html; charset=utf-8");
         httpd_resp_sendstr(req, portal_error_html);

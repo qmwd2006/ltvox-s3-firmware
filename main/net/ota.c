@@ -17,7 +17,7 @@
 #include "sdkconfig.h"
 #include "token.h"
 
-static const char *TAG = "ltvox/ota";
+static const char *TAG = "xz_music/ota";
 static volatile bool s_ota_active;
 
 typedef struct {
@@ -60,13 +60,13 @@ static void build_url(char *out, size_t out_len, const char *path)
         strlcpy(out, path, out_len);
         return;
     }
-    const char *base = CONFIG_LTVOX_SERVER_URL;
+    const char *base = CONFIG_XZ_MUSIC_SERVER_URL;
     size_t base_len = strlen(base);
     if (base_len > 0 && base[base_len - 1] == '/') base_len--;
     snprintf(out, out_len, "%.*s%s", (int)base_len, base, path);
 }
 
-const char *ltvox_ota_version(void)
+const char *xz_music_ota_version(void)
 {
     const esp_app_desc_t *desc = esp_app_get_description();
     return desc ? desc->version : "unknown";
@@ -101,10 +101,10 @@ static void ota_task(void *arg)
     }
 
     char version[32];
-    strlcpy(version, ltvox_ota_version(), sizeof(version));
-    esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
+    strlcpy(version, xz_music_ota_version(), sizeof(version));
+    esp_http_client_set_header(client, "X-Device-Id", CONFIG_XZ_MUSIC_DEVICE_ID);
     esp_http_client_set_header(client, "X-Current-Version", version);
-    const char *token = ltvox_token();
+    const char *token = xz_music_token();
     if (token[0] != '\0') {
         char auth[160];
         snprintf(auth, sizeof(auth), "Bearer %s", token);
@@ -154,7 +154,7 @@ static void ota_task(void *arg)
             esp_http_client_cleanup(client);
             goto done;
         }
-        crc = ltvox_crc32_update(crc, buf, (size_t)got);
+        crc = xz_music_crc32_update(crc, buf, (size_t)got);
         err = esp_ota_write(ota, buf, (size_t)got);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_write: %s", esp_err_to_name(err));
@@ -200,7 +200,7 @@ done:
     vTaskDelete(NULL);
 }
 
-esp_err_t ltvox_ota_start(const char *path)
+esp_err_t xz_music_ota_start(const char *path)
 {
     if (s_ota_active) return ESP_ERR_INVALID_STATE;
     s_ota_active = true;

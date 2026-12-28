@@ -66,27 +66,27 @@ static size_t build_wav(uint8_t *out, uint16_t channels, uint32_t rate,
 int main(void)
 {
     uint8_t wav[512] = {0};
-    ltvox_wav_t wav_po = {0};
+    xz_music_wav_t wav_po = {0};
 
     size_t len = build_wav(wav, 1, 16000, 16, 8, 0);
-    check(ltvox_wav_parse(wav, len, &wav_po), "mono wav parse");
+    check(xz_music_wav_parse(wav, len, &wav_po), "mono wav parse");
     check(wav_po.channels == 1 && wav_po.rate == 16000 && wav_po.bits == 16, "mono fields");
     check(wav_po.frames == 8 && wav_po.pcm_len == 16, "mono frames");
     check(wav_po.pcm == wav + 44, "mono pcm pointer");
 
     len = build_wav(wav, 2, 16000, 16, 16, 1);
-    check(ltvox_wav_parse(wav, len, &wav_po), "stereo padded chunk parse");
+    check(xz_music_wav_parse(wav, len, &wav_po), "stereo padded chunk parse");
     check(wav_po.channels == 2 && wav_po.frames == 16 && wav_po.pcm_len == 64, "stereo fields");
 
     wav[0] = 'X';
-    check(!ltvox_wav_parse(wav, len, &wav_po), "bad riff rejected");
+    check(!xz_music_wav_parse(wav, len, &wav_po), "bad riff rejected");
     wav[0] = 'R';
     wav[8] = 'X';
-    check(!ltvox_wav_parse(wav, len, &wav_po), "bad wave rejected");
+    check(!xz_music_wav_parse(wav, len, &wav_po), "bad wave rejected");
 
     len = build_wav(wav, 1, 16000, 16, 8, 0);
-    check(!ltvox_wav_parse(wav, len - 5, &wav_po), "truncated data rejected");
-    check(!ltvox_wav_parse(NULL, 0, &wav_po), "null wav rejected");
+    check(!xz_music_wav_parse(wav, len - 5, &wav_po), "truncated data rejected");
+    check(!xz_music_wav_parse(NULL, 0, &wav_po), "null wav rejected");
 
     printf("PASS: wav_format tests\n");
     return 0;

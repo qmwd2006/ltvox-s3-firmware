@@ -6,8 +6,8 @@
 extern "C" {
 #endif
 
-esp_err_t ltvox_ota_start(const char *path);
-const char *ltvox_ota_version(void);
+esp_err_t xz_music_ota_start(const char *path);
+const char *xz_music_ota_version(void);
 
 #ifdef __cplusplus
 }

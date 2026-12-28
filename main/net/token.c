@@ -8,7 +8,7 @@
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
-static const char *TAG = "ltvox/token";
+static const char *TAG = "xz_music/token";
 static char s_token[160];
 
 static bool is_hex(uint8_t c)
@@ -26,7 +26,7 @@ static bool valid_token(const char *token)
     return true;
 }
 
-void ltvox_token_load(void)
+void xz_music_token_load(void)
 {
     s_token[0] = '\0';
     esp_err_t err = nvs_flash_init();
@@ -37,7 +37,7 @@ void ltvox_token_load(void)
     if (err != ESP_OK) return;
 
     nvs_handle_t handle = 0;
-    if (nvs_open("ltvox", NVS_READWRITE, &handle) != ESP_OK) return;
+    if (nvs_open("xz_music", NVS_READWRITE, &handle) != ESP_OK) return;
     size_t size = 0;
     if (nvs_get_str(handle, "device_token", NULL, &size) == ESP_OK &&
         size > 0 && size < sizeof(s_token)) {
@@ -55,7 +55,7 @@ void ltvox_token_load(void)
     nvs_close(handle);
 }
 
-esp_err_t ltvox_token_save(const char *token)
+esp_err_t xz_music_token_save(const char *token)
 {
     if (!token || !valid_token(token)) return ESP_ERR_INVALID_ARG;
 
@@ -67,7 +67,7 @@ esp_err_t ltvox_token_save(const char *token)
     if (err != ESP_OK) return err;
 
     nvs_handle_t handle = 0;
-    err = nvs_open("ltvox", NVS_READWRITE, &handle);
+    err = nvs_open("xz_music", NVS_READWRITE, &handle);
     if (err != ESP_OK) return err;
     err = nvs_set_str(handle, "device_token", token);
     if (err == ESP_OK) err = nvs_commit(handle);
@@ -79,13 +79,13 @@ esp_err_t ltvox_token_save(const char *token)
     return err;
 }
 
-const char *ltvox_token(void)
+const char *xz_music_token(void)
 {
     if (s_token[0] != '\0') return s_token;
-    return CONFIG_LTVOX_DEVICE_TOKEN;
+    return CONFIG_XZ_MUSIC_DEVICE_TOKEN;
 }
 
-esp_err_t ltvox_token_endpoint(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen, uint8_t **outbuf, ssize_t *outlen, void *priv_data)
+esp_err_t xz_music_token_endpoint(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen, uint8_t **outbuf, ssize_t *outlen, void *priv_data)
 {
     (void)session_id;
     (void)priv_data;
@@ -113,7 +113,7 @@ esp_err_t ltvox_token_endpoint(uint32_t session_id, const uint8_t *inbuf, ssize_
     }
     memcpy(token, inbuf + best_start, best_len);
     token[best_len] = '\0';
-    if (ltvox_token_save(token) != ESP_OK) {
+    if (xz_music_token_save(token) != ESP_OK) {
         *outbuf = (uint8_t *)strdup("FAIL");
         *outlen = strlen("FAIL") + 1;
         return ESP_FAIL;

@@ -8,10 +8,10 @@
 extern "C" {
 #endif
 
-void ltvox_token_load(void);
-esp_err_t ltvox_token_save(const char *token);
-const char *ltvox_token(void);
-esp_err_t ltvox_token_endpoint(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen, uint8_t **outbuf, ssize_t *outlen, void *priv_data);
+void xz_music_token_load(void);
+esp_err_t xz_music_token_save(const char *token);
+const char *xz_music_token(void);
+esp_err_t xz_music_token_endpoint(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen, uint8_t **outbuf, ssize_t *outlen, void *priv_data);
 
 #ifdef __cplusplus
 }

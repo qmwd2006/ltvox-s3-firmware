@@ -1,39 +1,39 @@
-menu "ltvox device"
+menu "xz_music device"
 
-config LTVOX_SERVER_URL
+config XZ_MUSIC_SERVER_URL
     string "Server base URL"
     default "https://music-player.cleanssh.com"
     help
-        Base HTTPS URL of the ltvox server.
+        Base HTTPS URL of the xz_music server.
 
-config LTVOX_DEVICE_TOKEN
+config XZ_MUSIC_DEVICE_TOKEN
     string "Device bearer token"
     default ""
     help
-        Token written to /root/ltvox-device.token on the server.
+        Token written to /root/xz-music-device.token on the server.
         Do not commit this value.
 
-config LTVOX_DEVICE_ID
+config XZ_MUSIC_DEVICE_ID
     string "Device ID"
     default "waveshare-s3-audio-01"
 
-choice LTVOX_PROV_TRANSPORT
+choice XZ_MUSIC_PROV_TRANSPORT
     prompt "Provisioning transport"
-    default LTVOX_PROV_SOFTAP
-    config LTVOX_PROV_BLE
+    default XZ_MUSIC_PROV_SOFTAP
+    config XZ_MUSIC_PROV_BLE
         bool "BLE"
-    config LTVOX_PROV_SOFTAP
+    config XZ_MUSIC_PROV_SOFTAP
         bool "SoftAP"
 endchoice
 
-config LTVOX_PROV_POP
+config XZ_MUSIC_PROV_POP
     string "Provisioning proof-of-possession"
-    default "ltvox1234"
+    default "xz_music1234"
     help
         PoP used by the provisioning application or QR payload.
         Change this for a real deployment.
 
-config LTVOX_AFE_INTPUT_FORMAT
+config XZ_MUSIC_AFE_INTPUT_FORMAT
     string "AFE input layout"
     default "MRMN"
     help
@@ -42,27 +42,27 @@ config LTVOX_AFE_INTPUT_FORMAT
         slot 0 mic, slot 1 MIC3 loopback, slot 2 mic, slot 3 dead.
         Use RMNM only if the board revision has reference on slot 0.
 
-config LTVOX_FACTORY_RESET_MS
+config XZ_MUSIC_FACTORY_RESET_MS
     int "K2+K3 factory reset hold time (ms)"
     default 5000
     help
         Hold K2 and K3 together for this duration to erase Wi-Fi provisioning
         credentials from NVS and restart into provisioning mode.
 
-config LTVOX_OTA_AUTO_CHECK
+config XZ_MUSIC_OTA_AUTO_CHECK
     bool "Check for firmware updates automatically"
     default y
 
-config LTVOX_OTA_CHECK_INTERVAL_MIN
+config XZ_MUSIC_OTA_CHECK_INTERVAL_MIN
     int "Firmware check interval (minutes)"
     default 360
-    depends on LTVOX_OTA_AUTO_CHECK
+    depends on XZ_MUSIC_OTA_AUTO_CHECK
 
-config LTVOX_WIFI_SSID
+config XZ_MUSIC_WIFI_SSID
     string "Wi-Fi SSID"
     default ""
 
-config LTVOX_WIFI_PASSWORD
+config XZ_MUSIC_WIFI_PASSWORD
     string "Wi-Fi password"
     default ""
 

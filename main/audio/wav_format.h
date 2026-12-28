@@ -10,8 +10,8 @@ typedef struct {
     const uint8_t *pcm;
     size_t pcm_len;
     size_t frames;
-} ltvox_wav_t;
+} xz_music_wav_t;
 
 /* Parse RIFF/WAVE PCM container. Returns 1 when a valid fmt/data pair was
  * found, 0 otherwise. */
-int ltvox_wav_parse(const uint8_t *wav, size_t len, ltvox_wav_t *out);
+int xz_music_wav_parse(const uint8_t *wav, size_t len, xz_music_wav_t *out);

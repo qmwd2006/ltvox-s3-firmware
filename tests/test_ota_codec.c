@@ -32,19 +32,19 @@ int main(void)
 {
     const uint8_t data[] = "hello OTA CRC32 vector 0123456789";
     const size_t len = (size_t)(sizeof(data) - 1);
-    check(ltvox_crc32(data, 0) == 0, "empty crc32");
-    check(ltvox_crc32(data, len) == ref_crc32(data, len), "crc32 reference");
-    uint32_t partial = ltvox_crc32_update(0xffffffffu, data, 7);
-    partial = ltvox_crc32_update(partial, data + 7, len - 7);
-    check((partial ^ 0xffffffffu) == ltvox_crc32(data, len), "incremental crc32");
-    check(ltvox_crc32(NULL, 0) == 0, "null crc32");
+    check(xz_music_crc32(data, 0) == 0, "empty crc32");
+    check(xz_music_crc32(data, len) == ref_crc32(data, len), "crc32 reference");
+    uint32_t partial = xz_music_crc32_update(0xffffffffu, data, 7);
+    partial = xz_music_crc32_update(partial, data + 7, len - 7);
+    check((partial ^ 0xffffffffu) == xz_music_crc32(data, len), "incremental crc32");
+    check(xz_music_crc32(NULL, 0) == 0, "null crc32");
 
-    check(ltvox_version_compare("0.1.0", "0.1.0") == 0, "same version");
-    check(ltvox_version_compare("0.1.0", "0.1.1") < 0, "older version");
-    check(ltvox_version_compare("0.1.1", "0.1.0") > 0, "newer version");
-    check(ltvox_version_compare("0.1", "0.1.0") == 0, "missing component");
-    check(ltvox_version_compare("1.0.0", "0.9.9") > 0, "major version");
-    check(ltvox_version_compare(NULL, "0.1.0") == 0, "null version");
+    check(xz_music_version_compare("0.1.0", "0.1.0") == 0, "same version");
+    check(xz_music_version_compare("0.1.0", "0.1.1") < 0, "older version");
+    check(xz_music_version_compare("0.1.1", "0.1.0") > 0, "newer version");
+    check(xz_music_version_compare("0.1", "0.1.0") == 0, "missing component");
+    check(xz_music_version_compare("1.0.0", "0.9.9") > 0, "major version");
+    check(xz_music_version_compare(NULL, "0.1.0") == 0, "null version");
 
     printf("PASS: ota_codec tests\n");
     return 0;

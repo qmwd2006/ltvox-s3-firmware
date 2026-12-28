@@ -5,7 +5,7 @@ static int is_hex(uint8_t c)
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
-void ltvox_url_decode(const char *src, char *dst, size_t dst_len)
+void xz_music_url_decode(const char *src, char *dst, size_t dst_len)
 {
     size_t j = 0;
     if (!dst || dst_len == 0) return;
@@ -45,7 +45,7 @@ static int starts_with(const char *p, const char *name, size_t name_len)
     return 1;
 }
 
-int ltvox_form_value(const char *body, const char *name, char *out, size_t out_len)
+int xz_music_form_value(const char *body, const char *name, char *out, size_t out_len)
 {
     if (!body || !name || !out || out_len == 0) return 0;
     size_t name_len = text_len(name);
@@ -60,7 +60,7 @@ int ltvox_form_value(const char *body, const char *name, char *out, size_t out_l
                 out[i++] = *p++;
             }
             out[i] = '\0';
-            ltvox_url_decode(out, out, out_len);
+            xz_music_url_decode(out, out, out_len);
             return 1;
         }
         p++;

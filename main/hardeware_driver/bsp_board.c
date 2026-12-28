@@ -528,7 +528,7 @@ int esp_get_feed_channel(void)
 
 char* esp_get_input_format(void)
 {
-    return CONFIG_LTVOX_AFE_INTPUT_FORMAT;
+    return CONFIG_XZ_MUSIC_AFE_INTPUT_FORMAT;
 }
 
 

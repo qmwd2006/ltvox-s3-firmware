@@ -1,4 +1,4 @@
-#include "ltvox_api.h"
+#include "xz_music_api.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +9,7 @@
 #include "sdkconfig.h"
 #include "token.h"
 
-static const char *TAG = "ltvox/api";
+static const char *TAG = "xz_music/api";
 
 typedef struct {
     char *data;
@@ -48,7 +48,7 @@ static esp_err_t http_event(esp_http_client_event_t *event)
 
 static void build_url(char *out, size_t out_len, const char *path)
 {
-    const char *base = CONFIG_LTVOX_SERVER_URL;
+    const char *base = CONFIG_XZ_MUSIC_SERVER_URL;
     size_t base_len = strlen(base);
     if (base_len > 0 && base[base_len - 1] == '/') base_len--;
     snprintf(out, out_len, "%.*s%s", (int)base_len, base, path);
@@ -56,16 +56,16 @@ static void build_url(char *out, size_t out_len, const char *path)
 
 static void set_headers(esp_http_client_handle_t client)
 {
-    const char *token = ltvox_token();
+    const char *token = xz_music_token();
     if (token[0] != '\0') {
         char auth[160];
         snprintf(auth, sizeof(auth), "Bearer %s", token);
         esp_http_client_set_header(client, "Authorization", auth);
     }
-    esp_http_client_set_header(client, "X-Device-Id", CONFIG_LTVOX_DEVICE_ID);
+    esp_http_client_set_header(client, "X-Device-Id", CONFIG_XZ_MUSIC_DEVICE_ID);
 }
 
-esp_err_t ltvox_api_voice(const uint8_t *wav, size_t wav_len, cJSON **response)
+esp_err_t xz_music_api_voice(const uint8_t *wav, size_t wav_len, cJSON **response)
 {
     if (!response) return ESP_ERR_INVALID_ARG;
     *response = NULL;
@@ -107,7 +107,7 @@ esp_err_t ltvox_api_voice(const uint8_t *wav, size_t wav_len, cJSON **response)
     return ESP_OK;
 }
 
-esp_err_t ltvox_api_download(const char *path, const char *dest_path)
+esp_err_t xz_music_api_download(const char *path, const char *dest_path)
 {
     char url[512];
     build_url(url, sizeof(url), path);
@@ -153,7 +153,7 @@ esp_err_t ltvox_api_download(const char *path, const char *dest_path)
     return err;
 }
 
-esp_err_t ltvox_api_get_memory(const char *path, uint8_t **data, size_t *len)
+esp_err_t xz_music_api_get_memory(const char *path, uint8_t **data, size_t *len)
 {
     if (!data || !len) return ESP_ERR_INVALID_ARG;
     *data = NULL;
@@ -185,7 +185,7 @@ esp_err_t ltvox_api_get_memory(const char *path, uint8_t **data, size_t *len)
     return ESP_OK;
 }
 
-esp_err_t ltvox_api_player(const char *action, int value, cJSON **response)
+esp_err_t xz_music_api_player(const char *action, int value, cJSON **response)
 {
     if (response) *response = NULL;
     char url[512];
@@ -225,7 +225,7 @@ esp_err_t ltvox_api_player(const char *action, int value, cJSON **response)
     return ESP_OK;
 }
 
-esp_err_t ltvox_api_progress(int position_ms, int duration_ms)
+esp_err_t xz_music_api_progress(int position_ms, int duration_ms)
 {
     char url[512];
     build_url(url, sizeof(url), "/api/device/player/progress");
@@ -258,7 +258,7 @@ esp_err_t ltvox_api_progress(int position_ms, int duration_ms)
     return ESP_OK;
 }
 
-esp_err_t ltvox_api_state(cJSON **response)
+esp_err_t xz_music_api_state(cJSON **response)
 {
     if (!response) return ESP_ERR_INVALID_ARG;
     *response = NULL;
@@ -291,7 +291,7 @@ esp_err_t ltvox_api_state(cJSON **response)
     return ESP_OK;
 }
 
-void ltvox_api_free_response(cJSON *response)
+void xz_music_api_free_response(cJSON *response)
 {
     if (response) cJSON_Delete(response);
 }

@@ -17,12 +17,12 @@ static int tag_eq(const uint8_t *p, const char *tag)
            p[2] == (uint8_t)tag[2] && p[3] == (uint8_t)tag[3];
 }
 
-int ltvox_wav_parse(const uint8_t *wav, size_t len, ltvox_wav_t *out)
+int xz_music_wav_parse(const uint8_t *wav, size_t len, xz_music_wav_t *out)
 {
     if (!wav || !out || len < 12) return 0;
     if (!tag_eq(wav, "RIFF") || !tag_eq(wav + 8, "WAVE")) return 0;
 
-    ltvox_wav_t wav_po = {0};
+    xz_music_wav_t wav_po = {0};
     size_t pos = 12;
     while (pos + 8 <= len) {
         const uint8_t *chunk = wav + pos;

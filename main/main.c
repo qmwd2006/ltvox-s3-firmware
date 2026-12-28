@@ -15,7 +15,7 @@
 #include "audio_driver.h"
 #include "bsp_board.h"
 #include "button_driver.h"
-#include "ltvox_api.h"
+#include "xz_music_api.h"
 #include "ota.h"
 #include "token.h"
 #include "mic_speech.h"
@@ -23,7 +23,7 @@
 #include "tca9555_driver.h"
 #include "wifi.h"
 
-static const char *TAG = "ltvox/app";
+static const char *TAG = "xz_music/app";
 
 #define CAPTURE_SAMPLES (16000 * 8)
 #define VOICE_QUEUE_LEN 2
@@ -130,7 +130,7 @@ static void play_reply(const char *path)
     if (!path || path[0] != '/') return;
     uint8_t *data = NULL;
     size_t len = 0;
-    if (ltvox_api_get_memory(path, &data, &len) != ESP_OK) return;
+    if (xz_music_api_get_memory(path, &data, &len) != ESP_OK) return;
     audio_play_wav(data, len);
     free(data);
 }
@@ -179,7 +179,7 @@ static bool handle_command(cJSON *json)
     } else if (strcmp(kind, "ota") == 0) {
         cJSON *url = cJSON_GetObjectItem(command, "url");
         const char *path = (url && cJSON_IsString(url)) ? url->valuestring : "/api/device/firmware";
-        if (ltvox_ota_start(path) == ESP_OK) {
+        if (xz_music_ota_start(path) == ESP_OK) {
             ESP_LOGI(TAG, "OTA started from %s", path);
             set_rgb_mode(RGB_MODE_IDLE);
         }
@@ -205,7 +205,7 @@ static void voice_worker(void *arg)
 
         cJSON *json = NULL;
         ESP_LOGI(TAG, "uploading %u samples", (unsigned)s_capture_len);
-        esp_err_t err = ltvox_api_voice(wav, wav_len, &json);
+        esp_err_t err = xz_music_api_voice(wav, wav_len, &json);
         free(wav);
         if (err == ESP_OK && json) {
             cJSON *reply = cJSON_GetObjectItem(json, "reply_url");
@@ -218,7 +218,7 @@ static void voice_worker(void *arg)
                 set_rgb_mode(RGB_MODE_PLAYING);
             }
             s_resume_after_talk = false;
-            ltvox_api_free_response(json);
+            xz_music_api_free_response(json);
         } else {
             ESP_LOGE(TAG, "voice API failed: %s", esp_err_to_name(err));
         }
@@ -229,7 +229,7 @@ static void boot_state_worker(void *arg)
 {
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(3000));
-    while (!ltvox_wifi_connected()) {
+    while (!xz_music_wifi_connected()) {
         vTaskDelay(pdMS_TO_TICKS(2000));
     }
     if (s_capture_active || audio_is_tts_playing()) {
@@ -238,7 +238,7 @@ static void boot_state_worker(void *arg)
     }
 
     cJSON *state = NULL;
-    if (ltvox_api_state(&state) != ESP_OK || !state) {
+    if (xz_music_api_state(&state) != ESP_OK || !state) {
         vTaskDelete(NULL);
         return;
     }
@@ -263,7 +263,7 @@ static void boot_state_worker(void *arg)
             }
         }
     }
-    ltvox_api_free_response(state);
+    xz_music_api_free_response(state);
     vTaskDelete(NULL);
 }
 
@@ -272,28 +272,28 @@ static void progress_worker(void *arg)
     (void)arg;
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(5000));
-        if (!Audio_Is_MusicActive() || !ltvox_wifi_connected()) continue;
+        if (!Audio_Is_MusicActive() || !xz_music_wifi_connected()) continue;
         uint32_t position = Audio_Get_PlayedMs();
         uint32_t duration = Audio_Get_DurationMs();
         if (duration == 0 && position == 0) continue;
-        ltvox_api_progress((int)position, (int)duration);
+        xz_music_api_progress((int)position, (int)duration);
     }
 }
 
-#if CONFIG_LTVOX_OTA_AUTO_CHECK
+#if CONFIG_XZ_MUSIC_OTA_AUTO_CHECK
 static void ota_check_worker(void *arg)
 {
     (void)arg;
-    const TickType_t interval = pdMS_TO_TICKS((uint32_t)CONFIG_LTVOX_OTA_CHECK_INTERVAL_MIN * 60U * 1000U);
+    const TickType_t interval = pdMS_TO_TICKS((uint32_t)CONFIG_XZ_MUSIC_OTA_CHECK_INTERVAL_MIN * 60U * 1000U);
     vTaskDelay(pdMS_TO_TICKS(15000));
     while (true) {
-        if (!ltvox_wifi_connected()) {
+        if (!xz_music_wifi_connected()) {
             vTaskDelay(pdMS_TO_TICKS(30000));
             continue;
         }
         if (!s_capture_active && !audio_is_tts_playing() &&
             Audio_Get_Current_State() != ESP_ASP_STATE_RUNNING) {
-            ltvox_ota_start("/api/device/firmware");
+            xz_music_ota_start("/api/device/firmware");
         }
         vTaskDelay(interval);
     }
@@ -314,7 +314,7 @@ static void speech_event_cb(esp_sr_rec_event_t event, esp_sr_evt_data_t data, vo
 static void factory_reset_task(void *arg)
 {
     (void)arg;
-    vTaskDelay(pdMS_TO_TICKS((uint32_t)CONFIG_LTVOX_FACTORY_RESET_MS));
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)CONFIG_XZ_MUSIC_FACTORY_RESET_MS));
     if (!s_factory_reset_pending || !s_key2_down || !s_key3_down) {
         s_factory_reset_pending = false;
         vTaskDelete(NULL);
@@ -325,7 +325,7 @@ static void factory_reset_task(void *arg)
     Audio_Stop_Play();
     audio_pa_enable(false);
     set_rgb_mode(RGB_MODE_IDLE);
-    ltvox_wifi_reset();
+    xz_music_wifi_reset();
     vTaskDelay(pdMS_TO_TICKS(200));
     esp_restart();
     vTaskDelete(NULL);
@@ -365,33 +365,33 @@ static void key_cb(key_id_t id, key_event_t event, void *user_data)
         if (event == KEY_EVENT_SHORT_PRESS) {
             Audio_Pause_Play();
             cJSON *reply = NULL;
-            ltvox_api_player("pause", -1, &reply);
-            ltvox_api_free_response(reply);
+            xz_music_api_player("pause", -1, &reply);
+            xz_music_api_free_response(reply);
             set_rgb_mode(RGB_MODE_IDLE);
         } else if (event == KEY_EVENT_LONG_PRESS) {
             Audio_Resume_Play();
             cJSON *reply = NULL;
-            ltvox_api_player("resume", -1, &reply);
-            ltvox_api_free_response(reply);
+            xz_music_api_player("resume", -1, &reply);
+            xz_music_api_free_response(reply);
             set_rgb_mode(RGB_MODE_PLAYING);
         }
     } else if (id == KEY_ID_11) {
         if (event == KEY_EVENT_SHORT_PRESS || event == KEY_EVENT_LONG_PRESS) {
             cJSON *reply = NULL;
             const char *action = event == KEY_EVENT_LONG_PRESS ? "previous" : "next";
-            if (ltvox_api_player(action, -1, &reply) == ESP_OK && reply) {
+            if (xz_music_api_player(action, -1, &reply) == ESP_OK && reply) {
                 handle_command(reply);
             }
-            ltvox_api_free_response(reply);
+            xz_music_api_free_response(reply);
         }
     }
 }
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "starting ltvox ESP32-S3 audio firmware");
+    ESP_LOGI(TAG, "starting xz_music ESP32-S3 audio firmware");
 
-    ltvox_token_load();
+    xz_music_token_load();
     ESP_ERROR_CHECK(esp_board_init(16000, 2, 16));
     tca9555_driver_init();
     esp_sdcard_init("/sdcard", 10);
@@ -411,13 +411,13 @@ void app_main(void)
     /* progress TLS allocation fails under current heap pressure; keep it disabled until memory is fixed */
     // xTaskCreate(progress_worker, "progress", 4096, NULL, 3, NULL);
     xTaskCreate(boot_state_worker, "boot-state", 8 * 1024, NULL, 2, NULL);
-#if CONFIG_LTVOX_OTA_AUTO_CHECK
+#if CONFIG_XZ_MUSIC_OTA_AUTO_CHECK
     xTaskCreate(ota_check_worker, "ota-check", 4096, NULL, 2, NULL);
 #endif
     key_module_init(NULL);
     key_register_callback(key_cb);
 
-    if (ltvox_wifi_start() != ESP_OK) {
+    if (xz_music_wifi_start() != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi failed; device runs in local mode");
     }
 

@@ -7,9 +7,9 @@
 extern "C" {
 #endif
 
-esp_err_t ltvox_wifi_start(void);
-bool ltvox_wifi_connected(void);
-esp_err_t ltvox_wifi_reset(void);
+esp_err_t xz_music_wifi_start(void);
+bool xz_music_wifi_connected(void);
+esp_err_t xz_music_wifi_reset(void);
 
 #ifdef __cplusplus
 }

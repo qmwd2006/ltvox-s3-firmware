@@ -14,13 +14,13 @@
 #include "token.h"
 #include "captive.h"
 
-#if CONFIG_LTVOX_PROV_BLE
+#if CONFIG_XZ_MUSIC_PROV_BLE
 #include "wifi_provisioning/scheme_ble.h"
 #else
 #include "wifi_provisioning/scheme_softap.h"
 #endif
 
-static const char *TAG = "ltvox/wifi";
+static const char *TAG = "xz_music/wifi";
 static EventGroupHandle_t s_wifi_events;
 static bool s_connected;
 static bool s_provisioning;
@@ -78,10 +78,10 @@ static void make_service_name(char *out, size_t out_len)
 {
     uint8_t mac[6] = {0};
     esp_wifi_get_mac(WIFI_IF_STA, mac);
-    snprintf(out, out_len, "LTVOX-%02X%02X", mac[4], mac[5]);
+    snprintf(out, out_len, "XZ_MUSIC-%02X%02X", mac[4], mac[5]);
 }
 
-esp_err_t ltvox_wifi_start(void)
+esp_err_t xz_music_wifi_start(void)
 {
     s_wifi_events = xEventGroupCreate();
     if (!s_wifi_events) return ESP_ERR_NO_MEM;
@@ -96,7 +96,7 @@ esp_err_t ltvox_wifi_start(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
-#if !CONFIG_LTVOX_PROV_BLE
+#if !CONFIG_XZ_MUSIC_PROV_BLE
     esp_netif_create_default_wifi_ap();
 #endif
 
@@ -108,7 +108,7 @@ esp_err_t ltvox_wifi_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL));
 
     wifi_prov_mgr_config_t prov_cfg = {
-#if CONFIG_LTVOX_PROV_BLE
+#if CONFIG_XZ_MUSIC_PROV_BLE
         .scheme = wifi_prov_scheme_ble,
         .scheme_event_handler = WIFI_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BTDM,
 #else
@@ -130,27 +130,27 @@ esp_err_t ltvox_wifi_start(void)
 
     char service_name[24];
     make_service_name(service_name, sizeof(service_name));
-    const char *pop = CONFIG_LTVOX_PROV_POP;
+    const char *pop = CONFIG_XZ_MUSIC_PROV_POP;
     ESP_LOGI(TAG, "starting provisioning AP/BLE '%s'", service_name);
     ESP_LOGI(TAG, "provisioning PoP: %s", pop);
-#if CONFIG_LTVOX_PROV_BLE
+#if CONFIG_XZ_MUSIC_PROV_BLE
     ESP_LOGI(TAG, "transport: BLE");
 #else
     ESP_LOGI(TAG, "transport: SoftAP");
 #endif
     wifi_prov_mgr_endpoint_create("custom-data");
-#if !CONFIG_LTVOX_PROV_BLE
+#if !CONFIG_XZ_MUSIC_PROV_BLE
     captice_portal_start();
 #endif
     esp_err_t start_err = wifi_prov_mgr_start_provisioning(
         WIFI_PROV_SECURITY_1, (const void *)pop, service_name, NULL);
     if (start_err == ESP_OK) {
-        wifi_prov_mgr_endpoint_register("custom-data", ltvox_token_endpoint, NULL);
-#if !CONFIG_LTVOX_PROV_BLE
+        wifi_prov_mgr_endpoint_register("custom-data", xz_music_token_endpoint, NULL);
+#if !CONFIG_XZ_MUSIC_PROV_BLE
         captice_portal_configure_dhcp();
 #endif
     }
-#if CONFIG_LTVOX_PROV_BLE
+#if CONFIG_XZ_MUSIC_PROV_BLE
     printf("Copy paste the below URL in a browser for QR provisioning.\n"
            "https://espressif.github.io/esp-jumpstart/qrcode.html?data={\"ver\":\"v1\",\"name\":\"%s\",\"pop\":\"%s\",\"transport\":\"ble\"}\n",
            service_name, pop);
@@ -162,12 +162,12 @@ esp_err_t ltvox_wifi_start(void)
     return start_err == ESP_OK ? ESP_ERR_NOT_FINISHED : start_err;
 }
 
-bool ltvox_wifi_connected(void)
+bool xz_music_wifi_connected(void)
 {
     return s_connected;
 }
 
-esp_err_t ltvox_wifi_reset(void)
+esp_err_t xz_music_wifi_reset(void)
 {
     ESP_LOGI(TAG, "resetting Wi-Fi credentials and NVS partition");
     s_connected = false;

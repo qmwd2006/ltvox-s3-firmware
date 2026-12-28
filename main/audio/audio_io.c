@@ -11,7 +11,7 @@
 #include "tca9555_driver.h"
 #include "audio_driver.h"
 
-static const char *TAG = "ltvox/audio";
+static const char *TAG = "xz_music/audio";
 static volatile bool s_tts_active;
 
 bool audio_is_tts_playing(void)
@@ -63,8 +63,8 @@ esp_err_t audio_play_pcm16(const int16_t *samples, size_t count)
 
 esp_err_t audio_play_wav(const uint8_t *wav, size_t len)
 {
-    ltvox_wav_t wav_po = {0};
-    if (!wav || len < 44 || !ltvox_wav_parse(wav, len, &wav_po)) {
+    xz_music_wav_t wav_po = {0};
+    if (!wav || len < 44 || !xz_music_wav_parse(wav, len, &wav_po)) {
         return ESP_ERR_INVALID_ARG;
     }
     uint16_t channels = wav_po.channels;

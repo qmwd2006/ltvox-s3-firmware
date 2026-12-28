@@ -76,9 +76,9 @@ led_strip_handle_t configure_led(void)
 void _set_single_led_color(RGB_example_color_t color ,uint32_t led_index)
 {
     rgb_color_t current_color = color_rgb_map[color];
-    current_color.r = ltvox_led_scale(current_color.r, LED_BRIGHTNESS_PERCENT);
-    current_color.g = ltvox_led_scale(current_color.g, LED_BRIGHTNESS_PERCENT);
-    current_color.b = ltvox_led_scale(current_color.b, LED_BRIGHTNESS_PERCENT);
+    current_color.r = xz_music_led_scale(current_color.r, LED_BRIGHTNESS_PERCENT);
+    current_color.g = xz_music_led_scale(current_color.g, LED_BRIGHTNESS_PERCENT);
+    current_color.b = xz_music_led_scale(current_color.b, LED_BRIGHTNESS_PERCENT);
 
     /*
     

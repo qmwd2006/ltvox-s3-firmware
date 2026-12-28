@@ -1,6 +1,6 @@
-# ltvox-s3-firmware
+# xz-music-firmware
 
-ESP32-S3 Audio Board firmware for the ltvox voice music player.
+ESP32-S3 Audio Board firmware for the xz_music voice music player.
 
 Target board:
 
@@ -12,7 +12,7 @@ Target board:
 - 7 x WS2812 RGB LEDs
 
 The device is an audio terminal. ASR, NLU, TTS, catalog, history and playback
-state stay on the ltvox server.
+state stay on the xz_music server.
 
 ## Status
 
@@ -50,7 +50,7 @@ ESP-IDF 5.5.1 or newer:
 
 ```sh
 idf.py set-target esp32s3
-idf.py menuconfig   # ltvox device -> Wi-Fi and device token
+idf.py menuconfig   # xz_music device -> Wi-Fi and device token
 idf.py build
 ```
 
@@ -87,7 +87,7 @@ slot 2  microphone 2
 slot 3  unused
 ```
 
-`CONFIG_LTVOX_AFE_INTPUT_FORMAT` is configurable; use `RMNM` only for a board
+`CONFIG_XZ_MUSIC_AFE_INTPUT_FORMAT` is configurable; use `RMNM` only for a board
 revision where the reference is on slot 0. The ES7210 recording gain is 30 dB
 for the loopback channel. Wake word is the ESP-SR built-in model configured in
 `sdkconfig`:
@@ -104,7 +104,7 @@ On an unprovisioned board, open:
 
 ```text
 idf.py menuconfig
-→ ltvox device
+→ xz_music device
 → Provisioning transport
 ```
 
@@ -115,21 +115,21 @@ SoftAP   default
 BLE      requires CONFIG_BT_ENABLED / NimBLE
 ```
 
-The SoftAP/BLE service is named `LTVOX-XXXX`. During provisioning, target
+The SoftAP/BLE service is named `XZ_MUSIC-XXXX`. During provisioning, target
 custom endpoint `custom-data` (`esp_prov.py --custom_data`) with the device token (hex/JSON string) before sending
-Wi-Fi credentials. It is stored in NVS under namespace `ltvox`, key
+Wi-Fi credentials. It is stored in NVS under namespace `xz_music`, key
 `device_token`, and used for all device API calls.
 
 The default PoP is:
 
 ```text
-ltvox1234
+xz_music1234
 ```
 
-Change `LTVOX_PROV_POP` for a real deployment. After credentials are supplied,
+Change `XZ_MUSIC_PROV_POP` for a real deployment. After credentials are supplied,
 the device stores them in NVS and connects as a station.
 
-Hold K2 + K3 together for `LTVOX_FACTORY_RESET_MS` (default 5000 ms) to stop
+Hold K2 + K3 together for `XZ_MUSIC_FACTORY_RESET_MS` (default 5000 ms) to stop
 playback, erase the NVS provisioning credentials and restart into provisioning
 mode.
 
@@ -154,7 +154,7 @@ version is `PROJECT_VER` and is sent as `X-Current-Version`; the server returns
 `204` when the version is unchanged.
 
 The device checks automatically after Wi-Fi is connected and then every
-`LTVOX_OTA_CHECK_INTERVAL_MIN` minutes. A server command with
+`XZ_MUSIC_OTA_CHECK_INTERVAL_MIN` minutes. A server command with
 `player_command.type == "ota"` also starts an update.
 
 ## Server

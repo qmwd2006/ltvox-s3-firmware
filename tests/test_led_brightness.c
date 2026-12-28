@@ -17,12 +17,12 @@ static void check(int cond, const char *name)
 
 int main(void)
 {
-    check(ltvox_led_scale(255, 100) == 255, "100 percent");
-    check(ltvox_led_scale(255, 50) == 127, "50 percent");
-    check(ltvox_led_scale(255, 20) == 51, "20 percent");
-    check(ltvox_led_scale(0, 20) == 0, "zero value");
-    check(ltvox_led_scale(255, 0) == 0, "zero percent");
-    check(ltvox_led_scale(255, 75) == 191, "75 percent");
+    check(xz_music_led_scale(255, 100) == 255, "100 percent");
+    check(xz_music_led_scale(255, 50) == 127, "50 percent");
+    check(xz_music_led_scale(255, 20) == 51, "20 percent");
+    check(xz_music_led_scale(0, 20) == 0, "zero value");
+    check(xz_music_led_scale(255, 0) == 0, "zero percent");
+    check(xz_music_led_scale(255, 75) == 191, "75 percent");
     printf("PASS: led_brightness tests\n");
     return 0;
 }
