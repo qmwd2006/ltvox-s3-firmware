@@ -12,19 +12,43 @@
 
 #define TAG "XzMusicProtocol"
 
-#if !defined(CONFIG_XZ_MUSIC_MEDIA_URL)
-#define CONFIG_XZ_MUSIC_MEDIA_URL "http://192.168.31.178:8080"
-#endif
-static std::string xz_music_media_url(const std::string& raw) {
+// Derive the service origin from the OTA URL configured during Wi-Fi setup.
+static std::string xz_music_origin_from_url(const std::string& raw) {
+    std::string origin;
+    size_t x_end = std::string::npos;
+    for (size_t i = 0; i + 2 < raw.size(); ++i) {
+        if (raw[i] == ':' && raw[i + 1] == '/' && raw[i + 2] == '/') {
+            x_end = i + 3;
+            break;
+        }
+    }
+    size_t start = (x_end == std::string::npos) ? 0 : scheme_end;
+    size_t end = raw.size();
+    for (size_t i = start; i < raw.size(); ++i) {
+        if (raw[i] == '/' || raw[i] == '?' || raw[i] == '#') {
+            end = i;
+            break;
+        }
+    }
+    for (size_t i = 0; i < end; ++i) origin.push_back(raw[i]);
+    return origin;
+}
+
+static std::string xz_music_server_from_ota() {
+    Settings wifi("wifi", false);
+    std::string ota = wifi.GetString("ota_url");
+    if (ota.empty()) {
+        ota = CONFIG_OTA_URL;
+    }
+    return xz_music_origin_from_url(ota);
+}
+
+static std::string xz_music_media_url(const std::string& base, const std::string& raw) {
     if (!raw.empty() && raw[0] == '/') {
-        return std::string(CONFIG_XZ_MUSIC_MEDIA_URL) + raw;
+        return base + raw;
     }
     return raw;
 }
-
-#if !defined(CONFIG_XZ_MUSIC_SERVER_URL)
-#define CONFIG_XZ_MUSIC_SERVER_URL "http://192.168.31.178:8080"
-#endif
 #if !defined(CONFIG_XZ_MUSIC_DEVICE_ID)
 #define CONFIG_XZ_MUSIC_DEVICE_ID "waveshare-s3-audio-01"
 #endif
@@ -103,7 +127,7 @@ static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t
 }
 
 XzMusicProtocol::XzMusicProtocol() {
-    server_url_ = CONFIG_XZ_MUSIC_SERVER_URL;
+    server_url_ = xz_music_server_from_ota();
     Settings settings("xz_music", false);
     token_ = settings.GetString("device_token");
     if (token_.empty()) {
@@ -335,7 +359,7 @@ bool XzMusicProtocol::UploadVoice() {
                 auto cmd_url = cJSON_GetObjectItem(command, "url");
                 auto track = cJSON_GetObjectItem(command, "track_id");
                 if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
-                    std::string url(xz_music_media_url(std::string(cmd_url->valuestring)));
+                    std::string url(xz_music_media_url(server_url_, std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) {
                         title = std::string(track->valuestring);
@@ -353,7 +377,7 @@ bool XzMusicProtocol::UploadVoice() {
                 auto cmd_url = cJSON_GetObjectItem(command, "url");
                 auto track = cJSON_GetObjectItem(command, "track_id");
                 if (cmd_url && cJSON_IsString(cmd_url) && cmd_url->valuestring[0]) {
-                    std::string url(xz_music_media_url(std::string(cmd_url->valuestring)));
+                    std::string url(xz_music_media_url(server_url_, std::string(cmd_url->valuestring)));
                     std::string title;
                     if (track && cJSON_IsString(track)) title = std::string(track->valuestring);
                     if (PlayFromCatalog(title, url)) {
@@ -401,7 +425,7 @@ bool XzMusicProtocol::UploadVoice() {
 
 void XzMusicProtocol::PlayWavUrl(const std::string& raw_url) {
     ESP_LOGI(TAG, "PlayWavUrl buffer: %s", raw_url.c_str());
-    std::string url = xz_music_media_url(raw_url);
+    std::string url = xz_music_media_url(server_url_, raw_url);
     auto network = Board::GetInstance().GetNetwork();
     if (!network) return;
     auto http = network->CreateHttp(0);
@@ -763,7 +787,7 @@ bool XzMusicProtocol::PlayFromCatalog(const std::string& track_id, const std::st
         auto a = cJSON_GetObjectItem(item, "artist");
         auto id = cJSON_GetObjectItem(item, "id");
         if (!u || !cJSON_IsString(u) || !u->valuestring[0]) continue;
-        std::string url = xz_music_media_url(std::string(u->valuestring));
+        std::string url = xz_music_media_url(server_url_, std::string(u->valuestring));
         std::string title;
         if (a && cJSON_IsString(a) && a->valuestring[0]) title = std::string(a->valuestring) + " - ";
         if (t && cJSON_IsString(t)) title += std::string(t->valuestring);
