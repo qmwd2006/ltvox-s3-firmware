@@ -1,4 +1,5 @@
 #include "xz_music_protocol.h"
+#include "xz_music_auth.h"
 #include "ota_error_wav.h"
 
 #include "board.h"
@@ -80,6 +81,24 @@ static std::string xz_music_mac_device_id() {
     return std::string(CONFIG_XZ_MUSIC_DEVICE_ID);
 }
 
+std::string xz_music_auth_token() {
+    Settings settings("xz_music", false);
+    std::string token = settings.GetString("device_token");
+    if (token.empty()) {
+        token = CONFIG_XZ_MUSIC_DEFAULT_DEVICE_TOKEN;
+    }
+    return token;
+}
+
+std::string xz_music_auth_device_id() {
+    Settings settings("xz_music", false);
+    std::string device_id = settings.GetString("device_id");
+    if (device_id.empty()) {
+        device_id = xz_music_mac_device_id();
+    }
+    return device_id;
+}
+
 // Dynamic single-upload voice endpoint parameters (16 kHz mono, u-law 8-bit).
 static constexpr size_t kXzMusicMaxUploadSamples = 48000u;      // 3.0 s absolute max
 static constexpr size_t kXzMusicPreRollSamples = 4000u;         // 0.25 s pre-roll
@@ -129,15 +148,8 @@ static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t
 
 XzMusicProtocol::XzMusicProtocol() {
     server_url_ = xz_music_server_from_ota();
-    Settings settings("xz_music", false);
-    token_ = settings.GetString("device_token");
-    if (token_.empty()) {
-        token_ = CONFIG_XZ_MUSIC_DEFAULT_DEVICE_TOKEN;
-    }
-    device_id_ = settings.GetString("device_id");
-    if (device_id_.empty()) {
-        device_id_ = xz_music_mac_device_id();
-    }
+    token_ = xz_music_auth_token();
+    device_id_ = xz_music_auth_device_id();
     session_id_ = device_id_;
     server_sample_rate_ = 16000;
     server_frame_duration_ = 60;

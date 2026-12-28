@@ -20,6 +20,7 @@
 #include "esp_es_parse_types.h"
 #include "esp_mp3_dec.h"
 #include "http.h"
+#include "xz_music_auth.h"
 
 namespace {
 constexpr int kHttpTimeoutMs = 10000;
@@ -513,17 +514,9 @@ void MusicPlayer::WorkerTask() {
         http->SetHeader("User-Agent", "ESP32-Music-Player/1.0");
         // 部分音源对不带 Referer 的请求返回 403。
         http->SetHeader("Referer", "https://www.kuwo.cn/");
-        // xz_music media API requires device authentication.
-        Settings xz_music_settings("xz_music", false);
-        std::string xz_music_token = xz_music_settings.GetString("device_token");
-        std::string xz_music_device = xz_music_settings.GetString("device_id");
-        if (xz_music_device.empty()) {
-            xz_music_device = "waveshare-s3-audio-01";
-        }
-        http->SetHeader("X-Device-Id", xz_music_device);
-        if (!xz_music_token.empty()) {
-            http->SetHeader("Authorization", "Bearer " + xz_music_token);
-        }
+        // xz_music media API requires the same credentials as protocol HTTP.
+        http->SetHeader("X-Device-Id", xz_music_auth_device_id());
+        http->SetHeader("Authorization", "Bearer " + xz_music_auth_token());
         auto opened = http->Open("GET", audio_url);
         if (opened) {
             auto status = http->GetStatusCode();
