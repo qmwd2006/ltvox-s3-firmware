@@ -728,7 +728,15 @@ void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position
     }
     ESP_LOGI(TAG, "progress pos=%lu ms", static_cast<unsigned long>(position_ms));
     const uint32_t duration_ms = (uint32_t)app.MusicDurationSeconds() * 1000u;
-    app.Schedule([this, position_ms, duration_ms]() {
+    std::string track_id;
+    {
+        const std::string& current_url = app.GetCurrentMusicUrl();
+        const size_t pos = current_url.find("/media/");
+        if (pos != std::string::npos) {
+            track_id = current_url.substr(pos + 7u);
+        }
+    }
+    app.Schedule([this, position_ms, duration_ms, track_id]() {
         auto network = Board::GetInstance().GetNetwork();
         if (!network) {
             return;
@@ -737,10 +745,18 @@ void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position
         http->SetHeader("Authorization", "Bearer " + token_);
         http->SetHeader("X-Device-Id", device_id_);
         http->SetHeader("Content-Type", "application/json");
-        char buf[96];
-        snprintf(buf, sizeof(buf), "{\"position_ms\":%lu,\"duration_ms\":%lu}",
-                 static_cast<unsigned long>(position_ms),
-                 static_cast<unsigned long>(duration_ms));
+        char buf[192];
+        if (!track_id.empty()) {
+            snprintf(buf, sizeof(buf),
+                     "{\"position_ms\":%lu,\"duration_ms\":%lu,\"track_id\":\"%s\"}",
+                     static_cast<unsigned long>(position_ms),
+                     static_cast<unsigned long>(duration_ms),
+                     track_id.c_str());
+        } else {
+            snprintf(buf, sizeof(buf), "{\"position_ms\":%lu,\"duration_ms\":%lu}",
+                     static_cast<unsigned long>(position_ms),
+                     static_cast<unsigned long>(duration_ms));
+        }
         http->SetContent(std::string(buf));
         if (auto opened = http->Open("POST", server_url_ + "/api/device/player/progress"); opened) {
             auto status = http->GetStatusCode();
