@@ -6,6 +6,7 @@
 #include "application.h"
 #include "button.h"
 #include "config.h"
+#include "power_manager.h"
 
 #include <esp_log.h>
 #include "i2c_device.h"
@@ -24,6 +25,12 @@ private:
     i2c_master_bus_handle_t i2c_bus_;
     esp_io_expander_handle_t io_expander = NULL;
     EspVideo* camera_;
+    PowerManager* power_manager_ = nullptr;
+
+    void InitializeBattery() {
+        power_manager_ = new PowerManager(BATTERY_CHARGING_PIN, BATTERY_ADC_PIN, BATTERY_EN_PIN);
+        power_manager_->PowerON();
+    }
 
     void InitializeI2c() {
         // Initialize I2C peripheral
@@ -114,6 +121,7 @@ private:
 public:
     CustomBoard() :
         boot_button_(BOOT_BUTTON_GPIO) {
+        InitializeBattery();
         InitializeI2c();
         InitializeTca9555();
         InitializeButtons();
@@ -133,6 +141,15 @@ public:
         if (io_expander) {
             esp_io_expander_set_level(io_expander, IO_EXPANDER_PIN_NUM_8, enable ? 1 : 0);
         }
+    }
+
+    virtual bool GetBatteryLevel(int& level, bool& charging, bool& discharging) override {
+        if (!power_manager_) return false;
+        charging = power_manager_->IsCharging();
+        discharging = power_manager_->IsDischarging();
+        level = power_manager_->GetBatteryLevel();
+        ESP_LOGI(TAG, "battery level=%d charging=%d", level, charging ? 1 : 0);
+        return true;
     }
 
     virtual AudioCodec* GetAudioCodec() override {

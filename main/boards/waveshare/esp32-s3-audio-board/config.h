@@ -9,6 +9,10 @@
 // 逻辑音量 0-100 对应的硬件音量上限（0-100）。改这个数字即可限制最大响度。
 #define AUDIO_OUTPUT_MAX_VOLUME     65
 
+#define BATTERY_EN_PIN              GPIO_NUM_NC
+#define BATTERY_ADC_PIN             GPIO_NUM_1
+#define BATTERY_CHARGING_PIN        GPIO_NUM_NC
+
 #define BOOT_BUTTON_GPIO            GPIO_NUM_0
 #define BUILTIN_LED_GPIO            GPIO_NUM_38
 

@@ -807,6 +807,7 @@ bool XzMusicProtocol::CheckFirmware(std::string& url, std::string& version) {
     }
     std::string body = http->ReadAll();
     http->Close();
+    ReportBattery();
     cJSON* root = cJSON_Parse(body.c_str());
     if (!root) return false;
     auto aval = cJSON_GetObjectItem(root, "available");
@@ -873,7 +874,35 @@ bool XzMusicProtocol::SyncTimeOnline() {
         ESP_LOGI(TAG, "time synced via online timestamp=%.0f", ts_ms);
     }
     cJSON_Delete(root);
+    ReportBattery();
     return ok;
+}
+
+void XzMusicProtocol::ReportBattery() {
+    if (token_.empty()) return;
+    int level = 0;
+    bool charging = false;
+    bool discharging = false;
+    auto& board = Board::GetInstance();
+    if (!board.GetBatteryLevel(level, charging, discharging)) return;
+    auto network = board.GetNetwork();
+    if (!network) return;
+    auto http = network->CreateHttp(0);
+    http->SetTimeout(3000);
+    http->SetHeader("Authorization", "Bearer " + token_);
+    http->SetHeader("X-Device-Id", device_id_);
+    http->SetHeader("Content-Type", "application/json");
+    char body[96];
+    snprintf(body, sizeof(body), "{\"level\":%d,\"charging\":%s}", level, charging ? "true" : "false");
+    http->SetContent(std::string(body));
+    if (auto opened = http->Open("POST", server_url_ + "/api/device/battery"); opened) {
+        auto status = http->GetStatusCode();
+        if (status && *status == 200) {
+            http->ReadAll();
+            ESP_LOGI(TAG, "battery reported level=%d charging=%d", level, charging ? 1 : 0);
+        }
+        http->Close();
+    }
 }
 
 void XzMusicProtocol::SendOffline() {
