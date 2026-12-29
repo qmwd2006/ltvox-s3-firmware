@@ -155,11 +155,15 @@ static int16_t xz_music_ulaw_decode(uint8_t ulaw) {
 static int32_t g_xz_music_agc_gain_q10 = 1024;
 static uint32_t g_xz_music_agc_clipped = 0;
 static int32_t g_xz_music_agc_peak = 0;
+static int32_t g_xz_music_dc_in = 0;
+static int32_t g_xz_music_dc_out = 0;
 
 static void xz_music_agc_reset() {
     g_xz_music_agc_gain_q10 = 1024;
     g_xz_music_agc_clipped = 0;
     g_xz_music_agc_peak = 0;
+    g_xz_music_dc_in = 0;
+    g_xz_music_dc_out = 0;
 }
 
 static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t n) {
@@ -178,7 +182,12 @@ static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t
         g_xz_music_agc_gain_q10 = (g_xz_music_agc_gain_q10 * 31 + target_gain) / 32;
     }
     for (size_t i = 0; i < n; ++i) {
-        int32_t v = (static_cast<int32_t>(pcm[i]) * g_xz_music_agc_gain_q10) >> 10;
+        // One-pole DC blocker removes mic DC/low-frequency bias before AGC.
+        const int32_t x = static_cast<int32_t>(pcm[i]);
+        const int32_t y = x - g_xz_music_dc_in + ((g_xz_music_dc_out * 63) >> 6);
+        g_xz_music_dc_in = x;
+        g_xz_music_dc_out = y;
+        int32_t v = (y * g_xz_music_agc_gain_q10) >> 10;
         if (v > 8191) {
             v = 8191;
             ++g_xz_music_agc_clipped;
