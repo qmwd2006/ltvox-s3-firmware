@@ -144,29 +144,36 @@ public:
             if (do_calibration)
             {
                 ESP_ERROR_CHECK(adc_cali_raw_to_voltage(adc_cali_handle_, adc_raw, &voltage_int));
-                voltage_float = (voltage_int / 1000.0f) * 3.0;
-
-                if (fabs(voltage_float - last_voltage_float) >= voltage_float_threshold)
-                {
-                    last_voltage_float = voltage_float;
-                    if (voltage_float < 3.52) {
-                        last_battery_level = 1;
-                    } else if (voltage_float < 3.64) {
-                        last_battery_level = 20;
-                    } else if (voltage_float < 3.76) {
-                        last_battery_level = 40;
-                    } else if (voltage_float < 3.88) {
-                        last_battery_level = 60;
-                    } else if (voltage_float < 4.0) {
-                        last_battery_level = 80;
-                    } else {
-                        last_battery_level = 100;
-                    }
-                }
-                return last_battery_level;
             }
+            else
+            {
+                // Software fallback when eFuse calibration is unavailable:
+                // ESP32 ADC is 12-bit, 3.3V full scale at 12dB attenuation.
+                voltage_int = (adc_raw * 3300) / 4095;
+            }
+            voltage_float = (voltage_int / 1000.0f) * 3.0;
+            if (fabs(voltage_float - last_voltage_float) >= voltage_float_threshold || last_battery_level == 0)
+            {
+                last_voltage_float = voltage_float;
+                if (voltage_float < 3.52) {
+                    last_battery_level = 1;
+                } else if (voltage_float < 3.64) {
+                    last_battery_level = 20;
+                } else if (voltage_float < 3.76) {
+                    last_battery_level = 40;
+                } else if (voltage_float < 3.88) {
+                    last_battery_level = 60;
+                } else if (voltage_float < 4.0) {
+                    last_battery_level = 80;
+                } else {
+                    last_battery_level = 100;
+                }
+            }
+            ESP_LOGI("PowerManager", "battery raw=%d cal=%d adc_mv=%d bat=%.2f level=%d",
+                     adc_raw, do_calibration ? 1 : 0, voltage_int, voltage_float, last_battery_level);
+            return last_battery_level;
         }
-        return 100;
+        return 0;
     }
 
     bool IsCharging(void)
