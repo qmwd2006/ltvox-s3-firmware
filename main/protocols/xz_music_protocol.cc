@@ -103,7 +103,8 @@ std::string xz_music_auth_device_id() {
 // uploaded as PCM16 for better ASR accuracy).
 static constexpr size_t kXzMusicMaxUploadSamples = 96000u;      // 6.0 s absolute max
 static constexpr size_t kXzMusicPreRollSamples = 6400u;         // 0.4 s pre-roll
-static constexpr size_t kXzMusicTrailingSilenceSamples = 11200u; // 0.7 s trailing silence
+static constexpr size_t kXzMusicTrailingSilenceSamples = 7200u; // 0.45 s trailing silence
+static constexpr size_t kXzMusicEnergySilenceSamples = 7200u;   // 0.45 s energy silence cutoff
 static constexpr size_t kXzMusicMinSpeechSamples = 6400u;       // 0.4 s minimum speech
 static constexpr int32_t kXzMusicInputGain = 4;
 
@@ -157,6 +158,8 @@ static uint32_t g_xz_music_agc_clipped = 0;
 static int32_t g_xz_music_agc_peak = 0;
 static int32_t g_xz_music_dc_in = 0;
 static int32_t g_xz_music_dc_out = 0;
+static int32_t g_xz_music_noise_abs = 80;
+static size_t g_xz_music_energy_silence_samples = 0;
 
 static void xz_music_agc_reset() {
     g_xz_music_agc_gain_q10 = 1024;
@@ -164,6 +167,16 @@ static void xz_music_agc_reset() {
     g_xz_music_agc_peak = 0;
     g_xz_music_dc_in = 0;
     g_xz_music_dc_out = 0;
+    g_xz_music_noise_abs = 80;
+    g_xz_music_energy_silence_samples = 0;
+}
+
+static int32_t xz_music_pcm_abs_mean(const int16_t* pcm, size_t n) {
+    int64_t sum = 0;
+    for (size_t i = 0; i < n; ++i) {
+        sum += pcm[i] < 0 ? -static_cast<int64_t>(pcm[i]) : static_cast<int64_t>(pcm[i]);
+    }
+    return n > 0 ? static_cast<int32_t>(sum / static_cast<int64_t>(n)) : 0;
 }
 
 static void xz_music_append_encoded(std::string& out, const int16_t* pcm, size_t n) {
@@ -241,7 +254,15 @@ bool XzMusicProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     if (!capturing_ || packe->pcm.empty()) return true;
     const int16_t* data = packe->pcm.data();
     const size_t n = packe->pcm.size();
+    const int32_t avg_abs = xz_music_pcm_abs_mean(data, n);
     if (!vad_started_) {
+        // Learn the background level from pre-roll while no speech is active.
+        if (n > 0) {
+            g_xz_music_noise_abs = (g_xz_music_noise_abs * 7 + avg_abs) / 8;
+            if (g_xz_music_noise_abs < 20) g_xz_music_noise_abs = 20;
+            if (g_xz_music_noise_abs > 2000) g_xz_music_noise_abs = 2000;
+        }
+        g_xz_music_energy_silence_samples = 0;
         // Keep the newest pre-roll losslessly; speech data is never dropped
         // once vad_started_ is set.
         for (size_t i = 0; i < n; ++i) {
@@ -265,6 +286,28 @@ bool XzMusicProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         ESP_LOGI(TAG, "VAD max: stop listening samples=%u", static_cast<unsigned>(speech_samples_));
         Application::GetInstance().StopListening();
         return true;
+    }
+    // Dynamic energy endpoint: if VAD stays latched by background noise,
+    // stop after 0.45s of clearly low-energy audio following real speech.
+    if (speech_samples_ >= kXzMusicMinSpeechSamples) {
+        const int32_t energy_threshold = g_xz_music_noise_abs * 3 > 120 ? g_xz_music_noise_abs * 3 : 120;
+        if (avg_abs <= energy_threshold) {
+            g_xz_music_energy_silence_samples += n;
+        } else {
+            g_xz_music_energy_silence_samples = 0;
+        }
+        if (g_xz_music_energy_silence_samples >= kXzMusicEnergySilenceSamples) {
+            g_xz_music_energy_silence_samples = 0;
+            vad_started_ = false;
+            vad_end_pending_ = false;
+            capturing_ = false;
+            ESP_LOGI(TAG, "VAD energy end: stop listening speech=%u avg=%d threshold=%d",
+                     static_cast<unsigned>(speech_samples_), avg_abs, energy_threshold);
+            Application::GetInstance().StopListening();
+            return true;
+        }
+    } else {
+        g_xz_music_energy_silence_samples = 0;
     }
     if (vad_end_pending_ && vad_end_samples_ >= kXzMusicTrailingSilenceSamples) {
         vad_end_pending_ = false;
