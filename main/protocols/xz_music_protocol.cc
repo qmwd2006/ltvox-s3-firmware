@@ -897,11 +897,23 @@ void XzMusicProtocol::ReportBattery() {
     http->SetContent(std::string(body));
     if (auto opened = http->Open("POST", server_url_ + "/api/device/battery"); opened) {
         auto status = http->GetStatusCode();
+        std::string response;
         if (status && *status == 200) {
-            http->ReadAll();
+            response = http->ReadAll();
             ESP_LOGI(TAG, "battery reported level=%d charging=%d", level, charging ? 1 : 0);
         }
         http->Close();
+        if (!response.empty()) {
+            cJSON* root = cJSON_Parse(response.c_str());
+            if (root) {
+                auto reply_url = cJSON_GetObjectItem(root, "reply_url");
+                if (reply_url && cJSON_IsString(reply_url) && reply_url->valuestring[0]) {
+                    ESP_LOGI(TAG, "battery low voice reminder: %s", reply_url->valuestring);
+                    PlayWavUrl(std::string(reply_url->valuestring));
+                }
+                cJSON_Delete(root);
+            }
+        }
     }
 }
 
