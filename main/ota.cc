@@ -10,6 +10,7 @@
 #include <esp_partition.h>
 #include <esp_ota_ops.h>
 #include <esp_app_format.h>
+#include <esp_app_desc.h>
 #include <esp_efuse.h>
 #include <esp_efuse_table.h>
 #include <esp_heap_caps.h>
@@ -364,6 +365,14 @@ bool Ota::Upgrade(const std::string& firmware_url, std::function<void(int progre
         }
         if (!token.empty()) http->SetHeader("Authorization", "Bearer " + token);
         if (!dev_id.empty()) http->SetHeader("X-Device-Id", dev_id);
+        std::string current_version = xz_music.GetString("fota_version");
+        if (current_version.empty()) {
+            const esp_app_desc_t* desc = esp_app_get_description();
+            if (desc && desc->version[0] != '\0') current_version = desc->version;
+        }
+        if (!current_version.empty()) {
+            http->SetHeader("X-Current-Version", current_version.c_str());
+        }
     }
     if (auto opened = http->Open("GET", firmware_url); !opened) {
         ESP_LOGE(TAG, "Failed to open HTTP connection: %s", opened.error().ToString().c_str());

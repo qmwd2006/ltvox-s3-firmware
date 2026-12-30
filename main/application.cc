@@ -308,6 +308,16 @@ void Application::Run() {
             display->UpdateStatusBar();
             // 空闲时按间隔检查 OTA，便于远程推送固件（无需手动重启）。
             PeriodicOtaCheck();
+            const int64_t now_seconds = esp_timer_get_time() / 1000000;
+            if (protocol_ && !battery_report_in_progress_ &&
+                now_seconds >= next_battery_report_seconds_) {
+                next_battery_report_seconds_ = now_seconds + 60;
+                battery_report_in_progress_ = true;
+                if (xTaskCreate(&Application::BatteryReportTaskEntry, "battery_report", 8192,
+                                this, 1, nullptr) != pdPASS) {
+                    battery_report_in_progress_ = false;
+                }
+            }
 
             // Print debug info every 10 seconds
             if (clock_ticks_ % 10 == 0) {
@@ -335,6 +345,7 @@ void Application::HandleNetworkConnectedEvent() {
     ESP_LOGI(TAG, "Network connected");
     // 网络恢复后立即允许一次 OTA 检查，无需等待退避。
     next_ota_check_seconds_ = 0;
+    next_battery_report_seconds_ = 0;
     ota_retry_backoff_seconds_ = 0;
     audio_send_failures_ = 0;
     auto state = GetDeviceState();
@@ -431,6 +442,8 @@ void Application::HandleActivationDoneEvent() {
     ota_.reset();
     // 设备重启并完成激活后立即检查一次 OTA，无需等待首个定时周期。
     next_ota_check_seconds_ = 0;
+    // 启动时 SyncTimeOnline 已上报一次电量，之后每 60 秒独立上报。
+    next_battery_report_seconds_ = esp_timer_get_time() / 1000000 + 60;
     auto& board = Board::GetInstance();
     DowngradeToLowPower();
 
@@ -653,6 +666,18 @@ void Application::RunOtaCheck(bool force) {
 void Application::OtaCheckTaskEntry(void* arg) {
     static_cast<Application*>(arg)->RunOtaCheckTask();
     vTaskDelete(nullptr);
+}
+
+void Application::BatteryReportTaskEntry(void* arg) {
+    static_cast<Application*>(arg)->RunBatteryReportTask();
+    vTaskDelete(nullptr);
+}
+
+void Application::RunBatteryReportTask() {
+    if (protocol_) {
+        protocol_->ReportBattery();
+    }
+    Schedule([this]() { battery_report_in_progress_ = false; });
 }
 
 void Application::RunOtaCheckTask() {

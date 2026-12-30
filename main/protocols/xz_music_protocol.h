@@ -21,7 +21,7 @@ public:
     void SendOffline() override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
     bool CheckFirmware(std::string& url, std::string& version) override;
-    void ReportBattery();
+    void ReportBattery() override;
 
 protected:
     bool SendText(const std::string& text) override;

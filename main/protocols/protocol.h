@@ -71,6 +71,7 @@ public:
     virtual bool CheckFirmware(std::string& url, std::string& version) {
         (void)url; (void)version; return false;
     }
+    virtual void ReportBattery() {}
     virtual void SendWakeWordDetected(const std::string& wake_word);
     virtual void SendStartListening(ListeningMode mode);
     virtual void SendStopListening();

@@ -346,6 +346,12 @@ private:
     std::string ota_upgrade_version_;
     // 下次允许检查的时间戳（秒，单调时钟）。
     int64_t next_ota_check_seconds_ = 0;
+    // 下次电量上报时间（秒，单调时钟）与并发保护。
+    int64_t next_battery_report_seconds_ = 0;
+    bool battery_report_in_progress_ = false;
+    // 独立任务入口：周期性上报电量，避免仅空闲/OTA 检查时才更新。
+    static void BatteryReportTaskEntry(void* arg);
+    void RunBatteryReportTask();
     // 失败后的退避秒数，失败后退避翻倍。
     int ota_retry_backoff_seconds_ = 0;
     void InitializeProtocol();

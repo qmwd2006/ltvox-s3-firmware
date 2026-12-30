@@ -10,6 +10,7 @@
 #include <cJSON.h>
 #include <esp_log.h>
 #include <esp_heap_caps.h>
+#include <esp_app_desc.h>
 #include <cstring>
 
 #define TAG "XzMusicProtocol"
@@ -43,6 +44,18 @@ static std::string xz_music_server_from_ota() {
         ota = CONFIG_OTA_URL;
     }
     return xz_music_origin_from_url(ota);
+}
+
+static std::string xz_music_current_firmware_version() {
+    Settings settings("xz_music", false);
+    std::string version = settings.GetString("fota_version");
+    if (version.empty()) {
+        const esp_app_desc_t* desc = esp_app_get_description();
+        if (desc && desc->version[0] != '\0') {
+            version = desc->version;
+        }
+    }
+    return version;
 }
 
 static std::string xz_music_media_url(const std::string& base, const std::string& raw) {
@@ -761,7 +774,7 @@ void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position
         return;
     }
     const uint32_t now_s = esp_timer_get_time() / 1000000u;
-    if (now_s < last_progress_seconds_ + 2u) {
+    if (now_s < last_progress_seconds_ + 5u) {
         return;
     }
     last_progress_seconds_ = now_s;
@@ -853,6 +866,10 @@ bool XzMusicProtocol::CheckFirmware(std::string& url, std::string& version) {
     http->SetHeader("Authorization", "Bearer " + token_);
     http->SetHeader("X-Device-Id", device_id_);
     http->SetHeader("Accept", "application/json");
+    const std::string current = xz_music_current_firmware_version();
+    if (!current.empty()) {
+        http->SetHeader("X-Current-Version", current.c_str());
+    }
     const std::string info_url = server_url_ + "/api/device/firmware/info";
     if (auto opened = http->Open("GET", info_url); !opened) {
         ESP_LOGW(TAG, "OTA info open failed: %s", opened.error().ToString().c_str());
@@ -881,11 +898,6 @@ bool XzMusicProtocol::CheckFirmware(std::string& url, std::string& version) {
     }
     const std::string new_version(ver->valuestring);
     cJSON_Delete(root);
-    Settings settings("xz_music", false);
-    std::string current = settings.GetString("fota_version");
-    if (current.empty()) {
-        current = "2.5.3";
-    }
     if (new_version == current) return false;
     ESP_LOGI(TAG, "OTA firmware available: current=%s new=%s", current.c_str(), new_version.c_str());
     url = server_url_ + "/api/device/firmware";
