@@ -50,6 +50,7 @@ private:
     std::vector<uint8_t> preroll_;
     std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
     uint32_t last_progress_seconds_ = 0;
+    uint32_t last_progress_battery_seconds_ = 0;
     int last_volume_ = 60;
     bool ota_unreachable_prompted_ = false;
 };

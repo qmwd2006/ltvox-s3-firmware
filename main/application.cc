@@ -309,13 +309,47 @@ void Application::Run() {
             // 空闲时按间隔检查 OTA，便于远程推送固件（无需手动重启）。
             PeriodicOtaCheck();
             const int64_t now_seconds = esp_timer_get_time() / 1000000;
-            if (protocol_ && !battery_report_in_progress_ &&
+            if (ota_upgrade_pending_ && !ota_upgrade_started_ &&
+                GetDeviceState() == kDeviceStateIdle && !music_player_.IsBusy() &&
+                !notify_player_.IsBusy()) {
+                ota_upgrade_pending_ = false;
+                ota_upgrade_started_ = true;
+                ota_upgrade_url_ = pending_ota_url_;
+                ota_upgrade_version_ = pending_ota_version_;
+                if (xTaskCreate(&Application::OtaUpgradeTaskEntry, "ota_upgrade", 8192, this, 3,
+                                nullptr) != pdPASS) {
+                    ESP_LOGE(TAG, "Failed to create deferred OTA upgrade task");
+                    ota_upgrade_started_ = false;
+                    ota_upgrade_pending_ = true;
+                }
+            }
+            if (protocol_ && !battery_report_in_progress_ && !music_player_.IsBusy() &&
                 now_seconds >= next_battery_report_seconds_) {
                 next_battery_report_seconds_ = now_seconds + 60;
                 battery_report_in_progress_ = true;
                 if (xTaskCreate(&Application::BatteryReportTaskEntry, "battery_report", 8192,
                                 this, 1, nullptr) != pdPASS) {
                     battery_report_in_progress_ = false;
+                }
+            }
+            const bool idle_for_power = GetDeviceState() == kDeviceStateIdle &&
+                                        !music_player_.IsBusy() && !notify_player_.IsBusy() &&
+                                        audio_service_.IsIdle();
+            if (idle_for_power) {
+                if (idle_since_seconds_ == 0) idle_since_seconds_ = now_seconds;
+                if (!backlight_dimmed_ && now_seconds - idle_since_seconds_ >= 120) {
+                    if (auto backlight = Board::GetInstance().GetBacklight()) {
+                        backlight->SetBrightness(0);
+                    }
+                    backlight_dimmed_ = true;
+                }
+            } else {
+                idle_since_seconds_ = 0;
+                if (backlight_dimmed_) {
+                    if (auto backlight = Board::GetInstance().GetBacklight()) {
+                        backlight->RestoreBrightness();
+                    }
+                    backlight_dimmed_ = false;
                 }
             }
 
@@ -635,19 +669,11 @@ void Application::ForceOtaCheck() {
 }
 
 void Application::PeriodicOtaCheck() {
-    // 只在空闲态且无音频播放时检查，避免打断对话/播放。
-    if (GetDeviceState() != kDeviceStateIdle || music_player_.IsBusy() ||
-        notify_player_.IsBusy()) {
-        return;
-    }
     RunOtaCheck(/*force=*/false);
 }
 
 void Application::RunOtaCheck(bool force) {
     if (ota_upgrade_started_ || ota_check_in_progress_) {
-        return;
-    }
-    if (!force && GetDeviceState() != kDeviceStateIdle) {
         return;
     }
     const int64_t now = esp_timer_get_time() / 1000000;
@@ -709,9 +735,13 @@ void Application::RunOtaCheckTask() {
         // 检查期间用户可能开始对话/播放，避免此时打断。
         if (GetDeviceState() != kDeviceStateIdle || music_player_.IsBusy() ||
             notify_player_.IsBusy()) {
-            ESP_LOGI(TAG, "Skip OTA upgrade: device is busy");
+            ESP_LOGI(TAG, "Defer OTA upgrade: device is busy");
+            ota_upgrade_pending_ = true;
+            pending_ota_url_ = url;
+            pending_ota_version_ = version;
             return;
         }
+        ota_upgrade_pending_ = false;
         ota_upgrade_started_ = true;
         ota_upgrade_url_ = url;
         ota_upgrade_version_ = version;
@@ -731,8 +761,11 @@ void Application::OtaUpgradeTaskEntry(void* arg) {
     // 成功后 UpgradeFirmware 已重启，不会返回 true；失败时恢复允许再次尝试。
     app->Schedule([app, success]() {
         app->ota_upgrade_started_ = false;
+        app->ota_upgrade_pending_ = false;
         app->ota_upgrade_url_.clear();
         app->ota_upgrade_version_.clear();
+        app->pending_ota_url_.clear();
+        app->pending_ota_version_.clear();
         app->ota_retry_backoff_seconds_ = 0;
         app->next_ota_check_seconds_ =
             esp_timer_get_time() / 1000000 + kOtaCheckIntervalSeconds;

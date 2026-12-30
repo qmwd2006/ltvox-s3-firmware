@@ -784,6 +784,20 @@ void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position
     }
     ESP_LOGI(TAG, "progress pos=%lu ms", static_cast<unsigned long>(position_ms));
     const uint32_t duration_ms = (uint32_t)app.MusicDurationSeconds() * 1000u;
+    std::string battery_suffix;
+    if (now_s >= last_progress_battery_seconds_ + 60u) {
+        int level = 0;
+        bool charging = false;
+        bool discharging = false;
+        if (Board::GetInstance().GetBatteryLevel(level, charging, discharging)) {
+            last_progress_battery_seconds_ = now_s;
+            char battery_json[64];
+            snprintf(battery_json, sizeof(battery_json),
+                     ",\"battery_level\":%d,\"battery_charging\":%s",
+                     level, charging ? "true" : "false");
+            battery_suffix = battery_json;
+        }
+    }
     std::string track_id;
     {
         const std::string& current_url = app.GetCurrentMusicUrl();
@@ -792,7 +806,7 @@ void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position
             track_id = current_url.substr(pos + 7u);
         }
     }
-    app.Schedule([this, position_ms, duration_ms, track_id]() {
+    app.Schedule([this, position_ms, duration_ms, track_id, battery_suffix]() {
         auto network = Board::GetInstance().GetNetwork();
         if (!network) {
             return;
@@ -801,23 +815,37 @@ void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position
         http->SetHeader("Authorization", "Bearer " + token_);
         http->SetHeader("X-Device-Id", device_id_);
         http->SetHeader("Content-Type", "application/json");
-        char buf[192];
+        char buf[256];
         if (!track_id.empty()) {
             snprintf(buf, sizeof(buf),
-                     "{\"position_ms\":%lu,\"duration_ms\":%lu,\"track_id\":\"%s\"}",
+                     "{\"position_ms\":%lu,\"duration_ms\":%lu,\"track_id\":\"%s\"%s}",
                      static_cast<unsigned long>(position_ms),
                      static_cast<unsigned long>(duration_ms),
-                     track_id.c_str());
+                     track_id.c_str(),
+                     battery_suffix.c_str());
         } else {
-            snprintf(buf, sizeof(buf), "{\"position_ms\":%lu,\"duration_ms\":%lu}",
+            snprintf(buf, sizeof(buf),
+                     "{\"position_ms\":%lu,\"duration_ms\":%lu%s}",
                      static_cast<unsigned long>(position_ms),
-                     static_cast<unsigned long>(duration_ms));
+                     static_cast<unsigned long>(duration_ms),
+                     battery_suffix.c_str());
         }
         http->SetContent(std::string(buf));
         if (auto opened = http->Open("POST", server_url_ + "/api/device/player/progress"); opened) {
             auto status = http->GetStatusCode();
             if (status && *status == 200) {
-                http->ReadAll();
+                std::string body = http->ReadAll();
+                cJSON* root = cJSON_Parse(body.c_str());
+                if (root) {
+                    auto reply_url = cJSON_GetObjectItem(root, "reply_url");
+                    if (reply_url && cJSON_IsString(reply_url) &&
+                        reply_url->valuestring[0] != '\0') {
+                        ESP_LOGI(TAG, "progress low battery reminder: %s",
+                                 reply_url->valuestring);
+                        PlayWavUrl(std::string(reply_url->valuestring));
+                    }
+                    cJSON_Delete(root);
+                }
             }
             http->Close();
         }
@@ -883,7 +911,6 @@ bool XzMusicProtocol::CheckFirmware(std::string& url, std::string& version) {
     }
     std::string body = http->ReadAll();
     http->Close();
-    ReportBattery();
     cJSON* root = cJSON_Parse(body.c_str());
     if (!root) return false;
     auto aval = cJSON_GetObjectItem(root, "available");

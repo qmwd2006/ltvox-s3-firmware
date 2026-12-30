@@ -132,7 +132,7 @@ public:
 
         int adc_raw = 0;
         int voltage_int = 0;
-        const float voltage_float_threshold = 0.1f;
+        const float voltage_float_threshold = 0.02f;
         float voltage_float = 0.0f;
         static float last_voltage_float = 0.0f;
 
@@ -155,18 +155,27 @@ public:
             if (fabs(voltage_float - last_voltage_float) >= voltage_float_threshold || last_battery_level == 0)
             {
                 last_voltage_float = voltage_float;
-                if (voltage_float < 3.52) {
-                    last_battery_level = 1;
-                } else if (voltage_float < 3.64) {
-                    last_battery_level = 20;
-                } else if (voltage_float < 3.76) {
-                    last_battery_level = 40;
-                } else if (voltage_float < 3.88) {
-                    last_battery_level = 60;
-                } else if (voltage_float < 4.0) {
-                    last_battery_level = 80;
+                static const float kVoltage[] = {
+                    3.30f, 3.45f, 3.55f, 3.63f, 3.70f, 3.76f,
+                    3.82f, 3.88f, 3.95f, 4.05f, 4.15f,
+                };
+                static const int kPercent[] = {
+                    0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100,
+                };
+                if (voltage_float <= kVoltage[0]) {
+                    last_battery_level = kPercent[0];
+                } else if (voltage_float >= kVoltage[10]) {
+                    last_battery_level = kPercent[10];
                 } else {
-                    last_battery_level = 100;
+                    for (int i = 1; i <= 10; ++i) {
+                        if (voltage_float <= kVoltage[i]) {
+                            const float ratio =
+                                (voltage_float - kVoltage[i - 1]) / (kVoltage[i] - kVoltage[i - 1]);
+                            last_battery_level = (int)(kPercent[i - 1] +
+                                ratio * (kPercent[i] - kPercent[i - 1]) + 0.5f);
+                            break;
+                        }
+                    }
                 }
             }
             ESP_LOGI("PowerManager", "battery raw=%d cal=%d adc_mv=%d bat=%.2f level=%d",

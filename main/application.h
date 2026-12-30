@@ -344,6 +344,12 @@ private:
     // 待升级的固件信息（由主任务写入，升级任务读取）。
     std::string ota_upgrade_url_;
     std::string ota_upgrade_version_;
+    bool ota_upgrade_pending_ = false;
+    std::string pending_ota_url_;
+    std::string pending_ota_version_;
+    // 空闲省电：长时间空闲后关闭背光，任何活动恢复。
+    int64_t idle_since_seconds_ = 0;
+    bool backlight_dimmed_ = false;
     // 下次允许检查的时间戳（秒，单调时钟）。
     int64_t next_ota_check_seconds_ = 0;
     // 下次电量上报时间（秒，单调时钟）与并发保护。
