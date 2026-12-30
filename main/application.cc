@@ -429,9 +429,8 @@ void Application::HandleActivationDoneEvent() {
 
     // Release OTA object after activation is complete
     ota_.reset();
-    // 启动时已检查过版本，首次定时检查延后一个周期。
-    next_ota_check_seconds_ =
-        esp_timer_get_time() / 1000000 + kOtaCheckIntervalSeconds;
+    // 设备重启并完成激活后立即检查一次 OTA，无需等待首个定时周期。
+    next_ota_check_seconds_ = 0;
     auto& board = Board::GetInstance();
     DowngradeToLowPower();
 
