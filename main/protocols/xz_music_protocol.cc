@@ -270,7 +270,7 @@ void XzMusicProtocol::EnsureControlChannel() {
     }
     auto network = Board::GetInstance().GetNetwork();
     if (!network) return;
-    auto ws = network->CreateWebSocket(1);
+    std::shared_ptr<WebSocket> ws = network->CreateWebSocket(1);
     if (!ws) return;
     if (!token_.empty()) {
         const std::string auth = "Bearer " + token_;
