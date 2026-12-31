@@ -501,6 +501,10 @@ void Application::ActivationTask() {
     // (192.168.31.236:8080) must not be contacted.
     ESP_LOGI(TAG, "XzMusic mode: old xiaozhi OTA check skipped");
 
+    // xz_music mode skips CheckNewVersion(), so mark the running OTA image
+    // valid here; otherwise the bootloader rolls it back on the next reset.
+    ota_->MarkCurrentVersionValid();
+
     // Initialize the protocol
     InitializeProtocol();
 
