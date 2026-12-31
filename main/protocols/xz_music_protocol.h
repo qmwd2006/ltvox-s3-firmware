@@ -40,6 +40,7 @@ private:
     void PlayLocalWav(const uint8_t* bytes, size_t len);
     void PromptOtaUnreachable();
     bool SendWsText(const std::string& text);
+    std::shared_ptr<WebSocket> GetControlWs();
     void HandleWsMessage(const char* data, size_t len, bool binary);
     void HandleWsText(const std::string& text);
     void ApplyResponseJson(const cJSON* root);
@@ -61,6 +62,7 @@ private:
     uint32_t last_progress_seconds_ = 0;
     uint32_t last_progress_battery_seconds_ = 0;
     std::shared_ptr<WebSocket> control_ws_;
+    std::mutex ws_ptr_mutex_;
     std::mutex ws_send_mutex_;
     bool ws_connected_ = false;
     bool ws_voice_active_ = false;

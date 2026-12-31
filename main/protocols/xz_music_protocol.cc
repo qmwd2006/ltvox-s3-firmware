@@ -259,7 +259,11 @@ bool XzMusicProtocol::Start() {
 }
 
 void XzMusicProtocol::EnsureControlChannel() {
-    auto existing = std::atomic_load(&control_ws_);
+    std::shared_ptr<WebSocket> existing;
+    {
+        std::lock_guard<std::mutex> lock(ws_ptr_mutex_);
+        existing = control_ws_;
+    }
     if (existing && existing->IsConnected()) {
         ws_connected_ = true;
         return;
@@ -291,17 +295,26 @@ void XzMusicProtocol::EnsureControlChannel() {
         ESP_LOGW(TAG, "control websocket connect failed: %s",
                  connected.error().ToString().c_str());
         ws_connected_ = false;
-        std::atomic_store(&control_ws_, std::shared_ptr<WebSocket>());
+        std::lock_guard<std::mutex> lock(ws_ptr_mutex_);
+        control_ws_.reset();
         return;
     }
-    std::atomic_store(&control_ws_, ws);
+    {
+        std::lock_guard<std::mutex> lock(ws_ptr_mutex_);
+        control_ws_ = ws;
+    }
     ws_connected_ = true;
     last_ws_heartbeat_seconds_ = esp_timer_get_time() / 1000000u;
     ESP_LOGI(TAG, "control websocket connected: %s", url.c_str());
 }
 
+std::shared_ptr<WebSocket> XzMusicProtocol::GetControlWs() {
+    std::lock_guard<std::mutex> lock(ws_ptr_mutex_);
+    return control_ws_;
+}
+
 bool XzMusicProtocol::SendWsText(const std::string& text) {
-    auto ws = std::atomic_load(&control_ws_);
+    auto ws = GetControlWs();
     if (!ws || !ws->IsConnected()) {
         ws_connected_ = false;
         return false;
@@ -315,7 +328,7 @@ bool XzMusicProtocol::SendWsText(const std::string& text) {
 }
 
 void XzMusicProtocol::Tick() {
-    auto ws = std::atomic_load(&control_ws_);
+    auto ws = GetControlWs();
     if (!ws || !ws->IsConnected()) {
         ws_connected_ = false;
         return;
@@ -391,7 +404,7 @@ bool XzMusicProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     const int16_t* data = packe->pcm.data();
     const size_t n = packe->pcm.size();
     if (ws_voice_active_) {
-        auto ws = std::atomic_load(&control_ws_);
+        auto ws = GetControlWs();
         bool sent = false;
         if (ws && ws->IsConnected()) {
             std::lock_guard<std::mutex> lock(ws_send_mutex_);
