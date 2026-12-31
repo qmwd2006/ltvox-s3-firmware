@@ -257,50 +257,55 @@ bool XzMusicProtocol::Start() {
 }
 
 void XzMusicProtocol::EnsureControlChannel() {
-    if (control_ws_ && control_ws_->IsConnected()) {
+    auto existing = std::atomic_load(&control_ws_);
+    if (existing && existing->IsConnected()) {
         ws_connected_ = true;
         return;
     }
     auto network = Board::GetInstance().GetNetwork();
     if (!network) return;
-    control_ws_ = network->CreateWebSocket(1);
-    if (!control_ws_) return;
+    auto ws = network->CreateWebSocket(1);
+    if (!ws) return;
     if (!token_.empty()) {
-        control_ws_->SetHeader("Authorization", ("Bearer " + token_).c_str());
+        const std::string auth = "Bearer " + token_;
+        ws->SetHeader("Authorization", auth.c_str());
     }
-    control_ws_->SetHeader("X-Device-Id", device_id_.c_str());
-    control_ws_->OnData([this](const char* data, size_t len, bool binary) {
+    ws->SetHeader("X-Device-Id", device_id_.c_str());
+    ws->OnData([this](const char* data, size_t len, bool binary) {
         HandleWsMessage(data, len, binary);
     });
-    std::weak_ptr<WebSocket> weak_ws = control_ws_;
-    control_ws_->OnPing([weak_ws](const char* data, size_t len) {
+    std::weak_ptr<WebSocket> weak_ws = ws;
+    ws->OnPing([weak_ws](const char* data, size_t len) {
         Application::GetInstance().Schedule([weak_ws, payload = std::string(data, len)]() {
-            if (auto ws = weak_ws.lock()) {
-                ws->SendPong(payload.data(), payload.size());
+            if (auto locked = weak_ws.lock()) {
+                locked->SendPong(payload.data(), payload.size());
             }
         });
     });
-    control_ws_->OnDisconnected([this]() { ws_connected_ = false; });
+    ws->OnDisconnected([this]() { ws_connected_ = false; });
     const std::string url = xz_music_ws_url(server_url_);
-    auto connected = control_ws_->Connect(url.c_str());
+    auto connected = ws->Connect(url.c_str());
     if (!connected) {
         ESP_LOGW(TAG, "control websocket connect failed: %s",
                  connected.error().ToString().c_str());
         ws_connected_ = false;
-        control_ws_.reset();
+        std::atomic_store(&control_ws_, std::shared_ptr<WebSocket>());
         return;
     }
+    std::atomic_store(&control_ws_, ws);
     ws_connected_ = true;
     last_ws_heartbeat_seconds_ = esp_timer_get_time() / 1000000u;
     ESP_LOGI(TAG, "control websocket connected: %s", url.c_str());
 }
 
 bool XzMusicProtocol::SendWsText(const std::string& text) {
-    if (!control_ws_ || !control_ws_->IsConnected()) {
+    auto ws = std::atomic_load(&control_ws_);
+    if (!ws || !ws->IsConnected()) {
         ws_connected_ = false;
         return false;
     }
-    if (!control_ws_->Send(text)) {
+    std::lock_guard<std::mutex> lock(ws_send_mutex_);
+    if (!ws->Send(text)) {
         ws_connected_ = false;
         return false;
     }
@@ -308,7 +313,8 @@ bool XzMusicProtocol::SendWsText(const std::string& text) {
 }
 
 void XzMusicProtocol::Tick() {
-    if (!control_ws_ || !control_ws_->IsConnected()) {
+    auto ws = std::atomic_load(&control_ws_);
+    if (!ws || !ws->IsConnected()) {
         ws_connected_ = false;
         return;
     }
@@ -383,9 +389,14 @@ bool XzMusicProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     const int16_t* data = packe->pcm.data();
     const size_t n = packe->pcm.size();
     if (ws_voice_active_) {
-        if (!control_ws_ || !control_ws_->IsConnected() ||
-            !control_ws_->Send(reinterpret_cast<const char*>(data),
-                               n * sizeof(int16_t), true)) {
+        auto ws = std::atomic_load(&control_ws_);
+        bool sent = false;
+        if (ws && ws->IsConnected()) {
+            std::lock_guard<std::mutex> lock(ws_send_mutex_);
+            sent = ws->Send(reinterpret_cast<const char*>(data),
+                            n * sizeof(int16_t), true);
+        }
+        if (!sent) {
             ws_voice_active_ = false;
             ws_connected_ = false;
         }

@@ -4,6 +4,7 @@
 #include "protocol.h"
 #include <web_socket.h>
 #include <memory>
+#include <mutex>
 
 class XzMusicProtocol : public Protocol {
 public:
@@ -60,6 +61,7 @@ private:
     uint32_t last_progress_seconds_ = 0;
     uint32_t last_progress_battery_seconds_ = 0;
     std::shared_ptr<WebSocket> control_ws_;
+    std::mutex ws_send_mutex_;
     bool ws_connected_ = false;
     bool ws_voice_active_ = false;
     uint32_t last_ws_heartbeat_seconds_ = 0;
