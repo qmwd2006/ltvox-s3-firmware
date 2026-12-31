@@ -308,6 +308,7 @@ void Application::Run() {
             display->UpdateStatusBar();
             // 空闲时按间隔检查 OTA，便于远程推送固件（无需手动重启）。
             PeriodicOtaCheck();
+            if (protocol_) protocol_->Tick();
             const int64_t now_seconds = esp_timer_get_time() / 1000000;
             if (ota_upgrade_pending_ && !ota_upgrade_started_ &&
                 GetDeviceState() == kDeviceStateIdle && !music_player_.IsBusy() &&
@@ -701,6 +702,7 @@ void Application::BatteryReportTaskEntry(void* arg) {
 
 void Application::RunBatteryReportTask() {
     if (protocol_) {
+        protocol_->EnsureControlChannel();
         protocol_->ReportBattery();
     }
     Schedule([this]() { battery_report_in_progress_ = false; });

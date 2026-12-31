@@ -46,6 +46,17 @@ static std::string xz_music_server_from_ota() {
     return xz_music_origin_from_url(ota);
 }
 
+static std::string xz_music_ws_url(const std::string& base) {
+    std::string url = base;
+    if (url.rfind("https://", 0) == 0) {
+        url = "wss://" + url.substr(8);
+    } else if (url.rfind("http://", 0) == 0) {
+        url = "ws://" + url.substr(7);
+    }
+    while (!url.empty() && url.back() == '/') url.pop_back();
+    return url + "/api/device/ws";
+}
+
 static std::string xz_music_current_firmware_version() {
     Settings settings("xz_music", false);
     std::string version = settings.GetString("fota_version");
@@ -240,8 +251,112 @@ bool XzMusicProtocol::Start() {
     }
     ESP_LOGI(TAG, "XzMusic protocol started, device_id=%s token=%s", device_id_.c_str(),
              token_.empty() ? "missing" : "set");
+    EnsureControlChannel();
     Application::GetInstance().Schedule([this]() { SyncTimeOnline(); });
     return true;
+}
+
+void XzMusicProtocol::EnsureControlChannel() {
+    if (control_ws_ && control_ws_->IsConnected()) {
+        ws_connected_ = true;
+        return;
+    }
+    auto network = Board::GetInstance().GetNetwork();
+    if (!network) return;
+    control_ws_ = network->CreateWebSocket(1);
+    if (!control_ws_) return;
+    if (!token_.empty()) {
+        control_ws_->SetHeader("Authorization", ("Bearer " + token_).c_str());
+    }
+    control_ws_->SetHeader("X-Device-Id", device_id_.c_str());
+    control_ws_->OnData([this](const char* data, size_t len, bool binary) {
+        HandleWsMessage(data, len, binary);
+    });
+    std::weak_ptr<WebSocket> weak_ws = control_ws_;
+    control_ws_->OnPing([weak_ws](const char* data, size_t len) {
+        Application::GetInstance().Schedule([weak_ws, payload = std::string(data, len)]() {
+            if (auto ws = weak_ws.lock()) {
+                ws->SendPong(payload.data(), payload.size());
+            }
+        });
+    });
+    control_ws_->OnDisconnected([this]() { ws_connected_ = false; });
+    const std::string url = xz_music_ws_url(server_url_);
+    auto connected = control_ws_->Connect(url.c_str());
+    if (!connected) {
+        ESP_LOGW(TAG, "control websocket connect failed: %s",
+                 connected.error().ToString().c_str());
+        ws_connected_ = false;
+        control_ws_.reset();
+        return;
+    }
+    ws_connected_ = true;
+    last_ws_heartbeat_seconds_ = esp_timer_get_time() / 1000000u;
+    ESP_LOGI(TAG, "control websocket connected: %s", url.c_str());
+}
+
+bool XzMusicProtocol::SendWsText(const std::string& text) {
+    if (!control_ws_ || !control_ws_->IsConnected()) {
+        ws_connected_ = false;
+        return false;
+    }
+    if (!control_ws_->Send(text)) {
+        ws_connected_ = false;
+        return false;
+    }
+    return true;
+}
+
+void XzMusicProtocol::Tick() {
+    if (!control_ws_ || !control_ws_->IsConnected()) {
+        ws_connected_ = false;
+        return;
+    }
+    ws_connected_ = true;
+    const uint32_t now_s = esp_timer_get_time() / 1000000u;
+    if (now_s >= last_ws_heartbeat_seconds_ + 30u) {
+        last_ws_heartbeat_seconds_ = now_s;
+        if (!SendWsText("{\"type\":\"heartbeat\"}")) {
+            ws_connected_ = false;
+        }
+    }
+}
+
+void XzMusicProtocol::HandleWsMessage(const char* data, size_t len, bool binary) {
+    if (binary || !data || len == 0) return;
+    std::string text(data, len);
+    Application::GetInstance().Schedule([this, text = std::move(text)]() {
+        HandleWsText(text);
+    });
+}
+
+void XzMusicProtocol::HandleWsText(const std::string& text) {
+    cJSON* root = cJSON_Parse(text.c_str());
+    if (!root) return;
+    auto type = cJSON_GetObjectItem(root, "type");
+    if (type && cJSON_IsString(type)) {
+        const std::string kind(type->valuestring);
+        if (kind == "player_command") {
+            ApplyResponseJson(root);
+        } else if (kind == "reply") {
+            auto reply_url = cJSON_GetObjectItem(root, "reply_url");
+            if (reply_url && cJSON_IsString(reply_url) && reply_url->valuestring[0]) {
+                PlayWavUrl(std::string(reply_url->valuestring));
+            }
+        } else if (kind == "voice_result") {
+            auto result = cJSON_GetObjectItem(root, "result");
+            if (result && cJSON_IsObject(result)) {
+                ApplyResponseJson(result);
+            }
+        } else if (kind == "voice_error") {
+            auto error = cJSON_GetObjectItem(root, "error");
+            ESP_LOGW(TAG, "ws voice error: %s",
+                     error && cJSON_IsString(error) ? error->valuestring : "unknown");
+        } else if (kind == "pong") {
+            ws_connected_ = true;
+        }
+    }
+    cJSON_Delete(root);
 }
 
 bool XzMusicProtocol::OpenAudioChannel() {
@@ -267,6 +382,14 @@ bool XzMusicProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
     if (!capturing_ || packe->pcm.empty()) return true;
     const int16_t* data = packe->pcm.data();
     const size_t n = packe->pcm.size();
+    if (ws_voice_active_) {
+        if (!control_ws_ || !control_ws_->IsConnected() ||
+            !control_ws_->Send(reinterpret_cast<const char*>(data),
+                               n * sizeof(int16_t), true)) {
+            ws_voice_active_ = false;
+            ws_connected_ = false;
+        }
+    }
     const int32_t avg_abs = xz_music_pcm_abs_mean(data, n);
     if (!vad_started_) {
         // Learn the background level from pre-roll while no speech is active.
@@ -360,6 +483,7 @@ bool XzMusicProtocol::SendText(const std::string& text) {
             speech_samples_ = 0;
             silence_samples_ = 0;
             xz_music_agc_reset();
+            ws_voice_active_ = ws_connected_ && SendWsText("{\"type\":\"voice_start\"}");
             OpenAudioChannel();
         } else if (text.find("\"state\":\"stop\"") != std::string::npos ||
                    text.find("\"type\":\"abort\"") != std::string::npos) {
@@ -368,7 +492,12 @@ bool XzMusicProtocol::SendText(const std::string& text) {
             vad_end_pending_ = false;
             speech_samples_ = 0;
             preroll_.clear();
-            if (wav_body_.size() > 44u) {
+            if (ws_voice_active_) {
+                const bool abort = text.find("\"type\":\"abort\"") != std::string::npos;
+                SendWsText(abort ? "{\"type\":\"voice_cancel\"}" : "{\"type\":\"voice_end\"}");
+                ws_voice_active_ = false;
+                wav_body_.clear();
+            } else if (wav_body_.size() > 44u) {
                 UploadVoice();
             } else {
                 wav_body_.clear();
@@ -466,6 +595,12 @@ bool XzMusicProtocol::UploadVoice() {
         SetError("xz_music voice response JSON invalid");
         return false;
     }
+    ApplyResponseJson(root);
+    cJSON_Delete(root);
+    return true;
+}
+
+void XzMusicProtocol::ApplyResponseJson(const cJSON* root) {
     auto pstate = cJSON_GetObjectItem(root, "state");
     if (pstate && cJSON_IsObject(pstate)) {
         auto sv = cJSON_GetObjectItem(pstate, "volume");
@@ -552,12 +687,11 @@ bool XzMusicProtocol::UploadVoice() {
     if (reply_text && cJSON_IsString(reply_text)) {
         ESP_LOGI(TAG, "xz_music reply: %s", reply_text->valuestring);
     }
-    cJSON_Delete(root);
-    return true;
 }
 
 void XzMusicProtocol::PlayWavUrl(const std::string& raw_url) {
-    ESP_LOGI(TAG, "PlayWavUrl buffer: %s", raw_url.c_str());
+    ESP_LOGI(TAG, "PlayWavUrl stream: %s", raw_url.c_str());
+    if (!pcm_playback_callback_) return;
     std::string url = xz_music_media_url(server_url_, raw_url);
     auto network = Board::GetInstance().GetNetwork();
     if (!network) return;
@@ -575,84 +709,103 @@ void XzMusicProtocol::PlayWavUrl(const std::string& raw_url) {
         http->Close();
         return;
     }
-    int body_len = static_cast<int>(http->GetBodyLength());
-    if (body_len < 44) {
-        ESP_LOGE(TAG, "WAV bad content length %d", body_len);
-        http->Close();
-        return;
-    }
-    const int kMaxTtsBytes = 320 * 1024;
-    if (body_len > kMaxTtsBytes) body_len = kMaxTtsBytes;
-    uint8_t* wav = static_cast<uint8_t*>(
-        heap_caps_malloc(static_cast<size_t>(body_len), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!wav) {
-        ESP_LOGE(TAG, "TTS PSRAM alloc failed %d", body_len);
-        http->Close();
-        return;
-    }
-    int got = 0;
-    while (got < body_len) {
-        auto r = http->Read(reinterpret_cast<char*>(wav) + got, body_len - got);
+    constexpr size_t kMaxTtsBytes = 320 * 1024;
+    auto parse_header = [](const uint8_t* data, size_t len, uint16_t& channels,
+                           uint32_t& rate, size_t& data_off) -> bool {
+        if (len < 12 || std::memcmp(data, "RIFF", 4) != 0 ||
+            std::memcmp(data + 8, "WAVE", 4) != 0) {
+            return false;
+        }
+        size_t off = 12;
+        while (off + 8 <= len) {
+            const uint32_t clen = (uint32_t)data[off + 4] | ((uint32_t)data[off + 5] << 8) |
+                                  ((uint32_t)data[off + 6] << 16) |
+                                  ((uint32_t)data[off + 7] << 24);
+            if (std::memcmp(data + off, "fmt ", 4) == 0 && clen >= 16 && off + 24 <= len) {
+                channels = (uint16_t)data[off + 10] | ((uint16_t)data[off + 11] << 8);
+                rate = (uint32_t)data[off + 12] | ((uint32_t)data[off + 13] << 8) |
+                       ((uint32_t)data[off + 14] << 16) | ((uint32_t)data[off + 15] << 24);
+            } else if (std::memcmp(data + off, "data", 4) == 0) {
+                data_off = off + 8;
+                return rate > 0 && channels > 0;
+            }
+            off += 8 + ((clen + 1) & ~1u);
+        }
+        return false;
+    };
+    std::vector<uint8_t> header;
+    header.reserve(1024);
+    uint16_t channels = 0;
+    uint32_t rate = 0;
+    size_t data_off = 0;
+    bool header_ok = false;
+    while (header.size() < 4096) {
+        uint8_t tmp[512];
+        auto r = http->Read(reinterpret_cast<char*>(tmp), sizeof(tmp));
         if (!r) {
-            ESP_LOGE(TAG, "TTS read failed at %d", got);
+            ESP_LOGE(TAG, "WAV read failed: %s", r.error().ToString().c_str());
+            http->Close();
+            return;
+        }
+        if (*r == 0) break;
+        header.insert(header.end(), tmp, tmp + *r);
+        if (parse_header(header.data(), header.size(), channels, rate, data_off)) {
+            header_ok = true;
+            break;
+        }
+    }
+    if (!header_ok || data_off >= header.size() || channels == 0 || rate == 0) {
+        ESP_LOGE(TAG, "TTS bad WAV header");
+        http->Close();
+        return;
+    }
+    const size_t frame_bytes = 2u * channels;
+    std::vector<uint8_t> pcm_buf;
+    std::vector<int16_t> out_chunk;
+    out_chunk.reserve(480);
+    uint32_t phase = 0;
+    size_t total = header.size();
+    auto push_chunk = [&]() {
+        if (!out_chunk.empty()) {
+            pcm_playback_callback_(std::move(out_chunk));
+            out_chunk.clear();
+        }
+    };
+    auto consume = [&](const uint8_t* data, size_t len) {
+        pcm_buf.insert(pcm_buf.end(), data, data + len);
+        const size_t frames = pcm_buf.size() / frame_bytes;
+        for (size_t i = 0; i < frames; ++i) {
+            const uint8_t* p = pcm_buf.data() + i * frame_bytes;
+            const int16_t v = (int16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+            phase += 24000u;
+            while (phase >= rate) {
+                phase -= rate;
+                out_chunk.push_back(v);
+                if (out_chunk.size() >= 480u) push_chunk();
+            }
+        }
+        if (frames > 0) {
+            pcm_buf.erase(pcm_buf.begin(), pcm_buf.begin() + frames * frame_bytes);
+        }
+    };
+    consume(header.data() + data_off, header.size() - data_off);
+    while (total < kMaxTtsBytes) {
+        uint8_t buf[2048];
+        const size_t want = std::min(sizeof(buf), kMaxTtsBytes - total);
+        auto r = http->Read(reinterpret_cast<char*>(buf), want);
+        if (!r) {
+            ESP_LOGE(TAG, "WAV read failed: %s", r.error().ToString().c_str());
             break;
         }
         if (*r == 0) break;
-        got += *r;
-    }
-    http->Close();
-    if (got < 44 || std::memcmp(wav, "RIFF", 4) != 0 ||
-        std::memcmp(wav + 8, "WAVE", 4) != 0) {
-        ESP_LOGE(TAG, "TTS is not RIFF/WAVE (%d)", got);
-        heap_caps_free(wav);
-        return;
-    }
-    uint16_t channels = 1;
-    uint32_t rate = 16000;
-    size_t data_off = 0;
-    size_t off = 12;
-    while (off + 8 <= static_cast<size_t>(got)) {
-        uint32_t len = (uint32_t)wav[off+4] | ((uint32_t)wav[off+5]<<8) |
-                       ((uint32_t)wav[off+6]<<16) | ((uint32_t)wav[off+7]<<24);
-        if (std::memcmp(wav + off, "fmt ", 4) == 0 && len >= 16) {
-            channels = (uint16_t)wav[off+10] | ((uint16_t)wav[off+11]<<8);
-            rate = (uint32_t)wav[off+12] | ((uint32_t)wav[off+13]<<8) |
-                   ((uint32_t)wav[off+14]<<16) | ((uint32_t)wav[off+15]<<24);
-        } else if (std::memcmp(wav + off, "data", 4) == 0) {
-            data_off = off + 8;
-            break;
-        }
-        off += 8 + ((len + 1) & ~1u);
-    }
-    if (!data_off || !rate || !channels || data_off >= static_cast<size_t>(got)) {
-        ESP_LOGE(TAG, "TTS bad WAV header");
-        heap_caps_free(wav);
-        return;
-    }
-    const uint8_t* pcm = wav + data_off;
-    const size_t frames = static_cast<size_t>(got - data_off) / (2u * channels);
-    std::vector<int16_t> out_chunk;
-    uint32_t phase = 0;
-    auto push_chunk = [&]() {
-        if (!out_chunk.empty() && pcm_playback_callback_) {
-            pcm_playback_callback_(std::move(out_chunk));
-        }
-        out_chunk.clear();
-    };
-    for (size_t i = 0; i < frames; ++i) {
-        const size_t p = i * 2u * channels;
-        const int16_t v = (int16_t)((uint16_t)pcm[p] | ((uint16_t)pcm[p+1] << 8));
-        phase += 24000u;
-        while (phase >= rate) {
-            phase -= rate;
-            out_chunk.push_back(v);
-            if (out_chunk.size() >= 480u) push_chunk();
-        }
+        total += static_cast<size_t>(*r);
+        consume(buf, static_cast<size_t>(*r));
     }
     push_chunk();
-    heap_caps_free(wav);
-    ESP_LOGI(TAG, "TTS buffered and played %d bytes rate=%u ch=%u", got,
-             static_cast<unsigned>(rate), static_cast<unsigned>(channels));
+    http->Close();
+    ESP_LOGI(TAG, "TTS streamed %u bytes rate=%u ch=%u",
+             static_cast<unsigned>(total), static_cast<unsigned>(rate),
+             static_cast<unsigned>(channels));
 }
 
 void XzMusicProtocol::PlayLocalWav(const uint8_t* bytes, size_t len) {
@@ -831,6 +984,15 @@ void XzMusicProtocol::OnPlaybackProgress(uint32_t playback_id, uint32_t position
                      battery_suffix.c_str());
         }
         http->SetContent(std::string(buf));
+        if (ws_connected_) {
+            std::string payload(buf);
+            if (!payload.empty() && payload[0] == '{') {
+                std::string ws_message = "{\"type\":\"progress\"," + payload.substr(1);
+                if (SendWsText(ws_message)) {
+                    return;
+                }
+            }
+        }
         if (auto opened = http->Open("POST", server_url_ + "/api/device/player/progress"); opened) {
             auto status = http->GetStatusCode();
             if (status && *status == 200) {
@@ -983,6 +1145,17 @@ void XzMusicProtocol::ReportBattery() {
     bool discharging = false;
     auto& board = Board::GetInstance();
     if (!board.GetBatteryLevel(level, charging, discharging)) return;
+    if (ws_connected_) {
+        char ws_body[128];
+        snprintf(ws_body, sizeof(ws_body),
+                 "{\"type\":\"battery\",\"level\":%d,\"charging\":%s}",
+                 level, charging ? "true" : "false");
+        if (SendWsText(ws_body)) {
+            ESP_LOGI(TAG, "battery reported via ws level=%d charging=%d",
+                     level, charging ? 1 : 0);
+            return;
+        }
+    }
     auto network = board.GetNetwork();
     if (!network) return;
     auto http = network->CreateHttp(0);

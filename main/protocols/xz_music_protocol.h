@@ -2,6 +2,8 @@
 #define XZ_MUSIC_PROTOCOL_H
 
 #include "protocol.h"
+#include <web_socket.h>
+#include <memory>
 
 class XzMusicProtocol : public Protocol {
 public:
@@ -22,6 +24,8 @@ public:
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
     bool CheckFirmware(std::string& url, std::string& version) override;
     void ReportBattery() override;
+    void EnsureControlChannel() override;
+    void Tick() override;
 
 protected:
     bool SendText(const std::string& text) override;
@@ -34,6 +38,10 @@ private:
     void PlayWavBytes(const std::vector<uint8_t>& bytes);
     void PlayLocalWav(const uint8_t* bytes, size_t len);
     void PromptOtaUnreachable();
+    bool SendWsText(const std::string& text);
+    void HandleWsMessage(const char* data, size_t len, bool binary);
+    void HandleWsText(const std::string& text);
+    void ApplyResponseJson(const cJSON* root);
 
     std::string server_url_;
     std::string device_id_;
@@ -51,6 +59,10 @@ private:
     std::function<void(std::vector<int16_t>&&)> pcm_playback_callback_;
     uint32_t last_progress_seconds_ = 0;
     uint32_t last_progress_battery_seconds_ = 0;
+    std::shared_ptr<WebSocket> control_ws_;
+    bool ws_connected_ = false;
+    bool ws_voice_active_ = false;
+    uint32_t last_ws_heartbeat_seconds_ = 0;
     int last_volume_ = 60;
     bool ota_unreachable_prompted_ = false;
 };

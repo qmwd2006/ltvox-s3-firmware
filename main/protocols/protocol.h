@@ -72,6 +72,8 @@ public:
         (void)url; (void)version; return false;
     }
     virtual void ReportBattery() {}
+    virtual void EnsureControlChannel() {}
+    virtual void Tick() {}
     virtual void SendWakeWordDetected(const std::string& wake_word);
     virtual void SendStartListening(ListeningMode mode);
     virtual void SendStopListening();
