@@ -34,7 +34,7 @@ jobs:
           echo "==== 产物 ===="
           ls -lh build/merged-binary.bin build/xiaozhi.bin 2>/dev/null || true
 
-      - name: Publish build error log
+      - name: Generate build error log
         if: failure()
         shell: bash
         run: |
@@ -42,12 +42,31 @@ jobs:
           source "$IDF_PATH/export.sh"
           idf.py build > /tmp/build.log 2>&1
           tail -400 /tmp/build.log > build-error.txt
-          git config user.name "ci"
-          git config user.email "ci@localhost"
-          git checkout -B ci-error
-          git add -f build-error.txt
-          git commit -m "CI build error ${GITHUB_RUN_ID}" || true
-          git push -f origin ci-error
+          ls -l build-error.txt
+
+      - name: Create error release
+        if: failure()
+        id: create_error_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ci-error-${{ github.run_id }}
+          release_name: CI error ${{ github.run_id }}
+          body: Firmware build failed; see build-error.txt.
+          draft: false
+          prerelease: true
+
+      - name: Upload error log
+        if: failure()
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_error_release.outputs.upload_url }}
+          asset_path: ./build-error.txt
+          asset_name: build-error.txt
+          asset_content_type: text/plain
 
       - name: Prepare OTA app image
         shell: bash
