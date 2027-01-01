@@ -129,8 +129,8 @@ std::string xz_music_auth_device_id() {
 // uploaded as PCM16 for better ASR accuracy).
 static constexpr size_t kXzMusicMaxUploadSamples = 96000u;      // 6.0 s absolute max
 static constexpr size_t kXzMusicPreRollSamples = 6400u;         // 0.4 s pre-roll
-static constexpr size_t kXzMusicTrailingSilenceSamples = 7200u; // 0.45 s trailing silence
-static constexpr size_t kXzMusicEnergySilenceSamples = 7200u;   // 0.45 s energy silence cutoff
+static constexpr size_t kXzMusicTrailingSilenceSamples = 4800u; // 0.30 s trailing silence
+static constexpr size_t kXzMusicEnergySilenceSamples = 4800u;   // 0.30 s energy silence cutoff
 static constexpr size_t kXzMusicMinSpeechSamples = 6400u;       // 0.4 s minimum speech
 static constexpr int32_t kXzMusicInputGain = 4;
 
@@ -450,7 +450,7 @@ bool XzMusicProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packe) {
         return true;
     }
     // Dynamic energy endpoint: if VAD stays latched by background noise,
-    // stop after 0.45s of clearly low-energy audio following real speech.
+    // stop after 0.30s of clearly low-energy audio following real speech.
     if (speech_samples_ >= kXzMusicMinSpeechSamples) {
         const int32_t energy_threshold = g_xz_music_noise_abs * 3 > 120 ? g_xz_music_noise_abs * 3 : 120;
         if (avg_abs <= energy_threshold) {
